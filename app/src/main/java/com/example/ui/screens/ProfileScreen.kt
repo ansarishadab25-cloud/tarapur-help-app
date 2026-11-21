@@ -1,0 +1,1217 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Assignment
+import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.Handshake
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.VolunteerActivism
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.TarapurConstants
+import com.example.data.UserProfile
+import com.example.ui.components.VerificationStepBadge
+import com.example.ui.components.WardDropdownField
+import com.example.ui.theme.BrightLimeGreen
+import com.example.ui.theme.DeepForestGreen
+import com.example.ui.theme.ForestCardDark
+import com.example.ui.theme.ForestElevated
+import com.example.ui.theme.LocalTarapurColors
+import com.example.ui.theme.PureWhite
+
+@Composable
+fun ProfileScreen(
+    isGuest: Boolean,
+    profile: UserProfile?,
+    authDisplayName: String,
+    authEmail: String,
+    tasksPostedCount: Int,
+    tasksHelpedCount: Int,
+    isDarkMode: Boolean,
+    onToggleDarkMode: (Boolean) -> Unit,
+    showSupportCard: Boolean,
+    onOpenSupportModal: () -> Unit,
+    onOpenLoginModal: () -> Unit,
+    onOpenKycModal: () -> Unit,
+    onInitiateDigiLocker: () -> Unit,
+    onInitiateAadhaarEsign: () -> Unit,
+    onSelectPreferredArea: (String) -> Unit,
+    onSignOutClick: () -> Unit,
+    bottomContentPadding: Dp
+) {
+    val colors = LocalTarapurColors.current
+    val displayName = profile?.displayName?.takeIf { it.isNotBlank() }
+        ?: authDisplayName.ifBlank { "Tarapur Resident" }
+    val email = profile?.email?.takeIf { it.isNotBlank() } ?: authEmail
+    val preferredArea = profile?.preferredArea?.takeIf { it in TarapurConstants.AREAS }
+        ?: TarapurConstants.AREAS.first()
+    val kycStatus = profile?.kycStatus ?: "UNVERIFIED"
+    val initials = displayName.split(" ")
+        .filter { it.isNotBlank() }
+        .take(2)
+        .joinToString("") { it.first().uppercase() }
+        .ifBlank { "TR" }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.canvas),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .widthIn(max = 680.dp)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(bottom = bottomContentPadding + 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            if (isGuest) {
+                // Guest Mode Header + Login / Register CTA Card
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(bottomStart = 30.dp, bottomEnd = 30.dp))
+                            .background(DeepForestGreen)
+                            .statusBarsPadding()
+                            .padding(horizontal = 20.dp, vertical = 24.dp)
+                    ) {
+                        Text(
+                            text = "Guest Mode",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = BrightLimeGreen,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.testTag("profile_guest_title")
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Tarapur Help & Seva • Munger, Bihar 813221",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = PureWhite.copy(alpha = 0.82f)
+                        )
+                    }
+                }
+
+                item {
+                    Surface(
+                        color = BrightLimeGreen,
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .testTag("profile_guest_login_card")
+                    ) {
+                        Column(modifier = Modifier.padding(20.dp)) {
+                            Text(
+                                text = "Guest Mode — Login / Register Karein",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = DeepForestGreen,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "Task post karne, Verified Helper banne aur apni Meri Shikayatein history save rakhne ke liye apna free Tarapur account banayein ya Login karein.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = DeepForestGreen.copy(alpha = 0.88f)
+                            )
+                            Spacer(Modifier.height(16.dp))
+                            Button(
+                                onClick = onOpenLoginModal,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = DeepForestGreen,
+                                    contentColor = BrightLimeGreen
+                                ),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .testTag("profile_guest_login_button")
+                            ) {
+                                Text(
+                                    text = "Login / Naya Account Banayein",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    GuestProfileKycCard(
+                        onStartKycUpdate = onOpenKycModal,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
+
+                item {
+                    AppearanceThemeCard(
+                        isDarkMode = isDarkMode,
+                        onToggleDarkMode = onToggleDarkMode,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
+
+                if (showSupportCard) {
+                    item {
+                        SupportTarapurProfileCard(
+                            onSupportClick = onOpenSupportModal,
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+                    }
+                }
+            } else {
+            // Deep Forest Green User Header Card
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(bottomStart = 30.dp, bottomEnd = 30.dp))
+                        .background(DeepForestGreen)
+                        .then(
+                            if (colors.isDark) {
+                                Modifier.border(
+                                    1.dp,
+                                    colors.headerBorder,
+                                    RoundedCornerShape(bottomStart = 30.dp, bottomEnd = 30.dp)
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .statusBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 22.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(CircleShape)
+                                .background(BrightLimeGreen)
+                                .border(3.dp, ForestElevated, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = initials,
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = DeepForestGreen,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = displayName,
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = PureWhite,
+                                modifier = Modifier.testTag("profile_user_name")
+                            )
+                            if (email.isNotBlank()) {
+                                Text(
+                                    text = email,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = PureWhite.copy(alpha = 0.78f)
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Filled.LocationOn,
+                                    contentDescription = "Locality",
+                                    tint = BrightLimeGreen,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "${TarapurConstants.compactAreaTitle(preferredArea)}, Tarapur 813221",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = BrightLimeGreen
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(16.dp))
+
+                    // KYC Status Strip inside header
+                    Surface(
+                        color = ForestCardDark,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.VerifiedUser,
+                                    contentDescription = "KYC status",
+                                    tint = if (kycStatus == "UNVERIFIED") PureWhite.copy(alpha = 0.78f) else BrightLimeGreen,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                val kycSummary = TarapurConstants.buildMaskedKycSummary(profile)
+                                val kycMethod = profile?.kycVerificationMethod?.takeIf { it.isNotBlank() }
+                                Text(
+                                    text = when (kycStatus) {
+                                        "VERIFIED" -> if (kycSummary.isNotBlank()) "KYC Verified • $kycSummary" else "KYC Verified Helper"
+                                        "SUBMITTED" -> if (kycSummary.isNotBlank()) {
+                                            "KYC Submitted ($kycSummary${if (kycMethod != null) " • $kycMethod" else ""})"
+                                        } else {
+                                            "KYC Submitted (${profile?.kycIdType ?: "ID"} ••••${profile?.kycIdLast4 ?: ""})"
+                                        }
+                                        else -> "Helper KYC Pending (Aadhaar / PAN / Voter ID)"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = PureWhite
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Surface(
+                                color = when (kycStatus) {
+                                    "VERIFIED" -> colors.successBg
+                                    "SUBMITTED" -> colors.limeTintBg
+                                    else -> colors.warningBg
+                                },
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                Text(
+                                    text = when (kycStatus) {
+                                        "VERIFIED" -> "Verified"
+                                        "SUBMITTED" -> "Submitted"
+                                        else -> "Unverified"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = when (kycStatus) {
+                                        "VERIFIED" -> colors.successFg
+                                        "SUBMITTED" -> colors.limeTintFg
+                                        else -> colors.warningFg
+                                    },
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
+                    if (profile?.blocked == true) {
+                        Spacer(Modifier.height(10.dp))
+                        Surface(
+                            color = colors.errorBg,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Account Blocked by Admin — Task posting & Helper applications disabled.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.errorFg,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Stats Row: Tasks Posted & Tasks Helped
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    StatCard(
+                        icon = Icons.Filled.Assignment,
+                        count = tasksPostedCount,
+                        label = "Tasks Posted",
+                        testTag = "profile_tasks_posted_count",
+                        modifier = Modifier.weight(1f)
+                    )
+                    StatCard(
+                        icon = Icons.Filled.Handshake,
+                        count = tasksHelpedCount,
+                        label = "Tasks Helped",
+                        testTag = "profile_tasks_helped_count",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            // Appearance / Dark & Light Theme Settings Card (Persisted via DataStore)
+            item {
+                AppearanceThemeCard(
+                    isDarkMode = isDarkMode,
+                    onToggleDarkMode = onToggleDarkMode,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+
+            // Complete Profile KYC User Settings Section
+            item {
+                ProfileKycUpdateCard(
+                    profile = profile,
+                    kycStatus = kycStatus,
+                    onOpenKycModal = onOpenKycModal,
+                    onInitiateDigiLocker = onInitiateDigiLocker,
+                    onInitiateAadhaarEsign = onInitiateAadhaarEsign,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+
+            // Preferred Tarapur Area Selector Card
+            item {
+                Surface(
+                    color = colors.cardSurface,
+                    shape = RoundedCornerShape(22.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .border(1.dp, colors.cardBorder, RoundedCornerShape(22.dp))
+                ) {
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        Text(
+                            text = "Preferred Tarapur Locality",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.inkPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Used as your default locality when posting tasks or verifying KYC.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.inkSecondary
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        WardDropdownField(
+                            selectedWard = preferredArea,
+                            onSelectWard = onSelectPreferredArea,
+                            label = "Tarapur Ward (01–17) or Rural / GP",
+                            testTag = "profile_preferred_ward_dropdown"
+                        )
+                    }
+                }
+            }
+
+            // Voluntary Support Tarapur Help Card
+            if (showSupportCard) {
+                item {
+                    SupportTarapurProfileCard(
+                        onSupportClick = onOpenSupportModal,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
+            }
+
+            // Sign Out Button
+            item {
+                OutlinedButton(
+                    onClick = onSignOutClick,
+                    border = BorderStroke(1.dp, colors.errorFg.copy(alpha = 0.55f)),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .height(52.dp)
+                        .testTag("sign_out_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Logout,
+                        contentDescription = "Sign out",
+                        tint = colors.errorFg,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.action_sign_out),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.errorFg,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppearanceThemeCard(
+    isDarkMode: Boolean,
+    onToggleDarkMode: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalTarapurColors.current
+    Surface(
+        color = colors.cardSurface,
+        shape = RoundedCornerShape(22.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(22.dp))
+            .testTag("profile_theme_card")
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.limeTintBg)
+                            .border(1.dp, colors.limeTintBorder, RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isDarkMode) Icons.Filled.DarkMode else Icons.Filled.LightMode,
+                            contentDescription = "Appearance theme",
+                            tint = colors.headingAccent,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = "App Appearance",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.inkPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (isDarkMode) {
+                                "Dark Mode active • Saved automatically"
+                            } else {
+                                "Light Mode active • Saved automatically"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.inkSecondary
+                        )
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
+                Switch(
+                    checked = isDarkMode,
+                    onCheckedChange = onToggleDarkMode,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = DeepForestGreen,
+                        checkedTrackColor = BrightLimeGreen,
+                        checkedBorderColor = BrightLimeGreen,
+                        uncheckedThumbColor = colors.inkSecondary,
+                        uncheckedTrackColor = colors.subtleSurface,
+                        uncheckedBorderColor = colors.cardBorder
+                    ),
+                    modifier = Modifier.testTag("profile_theme_switch")
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.subtleSurface)
+                    .border(1.dp, colors.cardBorder, RoundedCornerShape(14.dp))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ThemeModePill(
+                    label = "Light Mode",
+                    icon = Icons.Filled.LightMode,
+                    selected = !isDarkMode,
+                    testTag = "theme_option_light",
+                    onClick = { onToggleDarkMode(false) },
+                    modifier = Modifier.weight(1f)
+                )
+                ThemeModePill(
+                    label = "Dark Mode",
+                    icon = Icons.Filled.DarkMode,
+                    selected = isDarkMode,
+                    testTag = "theme_option_dark",
+                    onClick = { onToggleDarkMode(true) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeModePill(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalTarapurColors.current
+    Row(
+        modifier = modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(if (selected) colors.primaryActionBg else colors.subtleSurface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (selected) colors.primaryActionFg else colors.inkSecondary,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = if (selected) colors.primaryActionFg else colors.inkPrimary
+        )
+    }
+}
+
+@Composable
+private fun StatCard(
+    icon: ImageVector,
+    count: Int,
+    label: String,
+    testTag: String,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalTarapurColors.current
+    Surface(
+        color = colors.cardSurface,
+        shape = RoundedCornerShape(20.dp),
+        modifier = modifier
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(20.dp))
+            .testTag(testTag)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            horizontalAlignment = Alignment.Start
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(colors.subtleSurface),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = colors.headingAccent,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.displaySmall,
+                color = colors.headingAccent,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.inkSecondary
+            )
+        }
+    }
+}
+
+@Composable
+private fun SupportTarapurProfileCard(
+    onSupportClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalTarapurColors.current
+    Surface(
+        color = colors.cardSurface,
+        shape = RoundedCornerShape(22.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, colors.limeTintBorder, RoundedCornerShape(22.dp))
+            .testTag("profile_support_tarapur_card")
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(DeepForestGreen),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.VolunteerActivism,
+                        contentDescription = "Support Tarapur Help",
+                        tint = BrightLimeGreen,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Tarapur Help ko Support Karein ❤️",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.headingAccent,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "Voluntary • Apni Marzi Se",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.inkTertiary
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = com.example.data.SupportUpiSettings.SUPPORT_VOLUNTARY_NOTE,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkSecondary
+            )
+            Spacer(Modifier.height(14.dp))
+            Button(
+                onClick = onSupportClick,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = BrightLimeGreen,
+                    contentColor = DeepForestGreen
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("profile_support_open_button")
+            ) {
+                Text(
+                    text = "Support via Direct UPI ❤️",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileKycUpdateCard(
+    profile: UserProfile?,
+    kycStatus: String,
+    onOpenKycModal: () -> Unit,
+    onInitiateDigiLocker: () -> Unit,
+    onInitiateAadhaarEsign: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalTarapurColors.current
+    val aadhaarMasked = profile?.kycAadhaarLast4?.takeIf { it.isNotBlank() }?.let { "XXXX-XXXX-$it" }
+        ?: if (profile?.kycIdType == "Aadhaar Card" && !profile.kycIdLast4.isNullOrBlank()) {
+            "XXXX-XXXX-${profile.kycIdLast4}"
+        } else {
+            null
+        }
+    val panValue = profile?.kycPanNumber?.takeIf { it.isNotBlank() }
+    val voterValue = profile?.kycVoterIdNumber?.takeIf { it.isNotBlank() }
+    val digiLockerStatus = profile?.digiLockerStatus ?: TarapurConstants.VERIFY_NOT_STARTED
+    val aadhaarEsignStatus = profile?.aadhaarEsignStatus ?: TarapurConstants.VERIFY_NOT_STARTED
+    val digiRef = profile?.kycDigiLockerRef?.takeIf { it.isNotBlank() }
+    val eSignRef = profile?.kycAadhaarEsignRef?.takeIf { it.isNotBlank() }
+    val skillValue = profile?.kycPrimarySkill?.takeIf { it.isNotBlank() }
+
+    Surface(
+        color = colors.cardSurface,
+        shape = RoundedCornerShape(22.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.5.dp, colors.limeTintBorder, RoundedCornerShape(22.dp))
+            .testTag("profile_kyc_update_card")
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            // Lime Top Hero Strip
+            Surface(
+                color = BrightLimeGreen,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(DeepForestGreen),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (kycStatus == "VERIFIED") Icons.Filled.CheckCircle else Icons.Filled.VerifiedUser,
+                            contentDescription = "Profile KYC",
+                            tint = BrightLimeGreen,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Profile KYC",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = DeepForestGreen,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = when (kycStatus) {
+                                "VERIFIED" -> "Verified for Task-Based Work ✓"
+                                "SUBMITTED" -> "Under Admin Verification Review"
+                                else -> "Pending — PAN, Aadhaar & Voter ID verify karein"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = DeepForestGreen.copy(alpha = 0.88f),
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // 1. Per-Document Status Section (PAN Card, Aadhaar Card, Voter ID)
+            Text(
+                text = "Government Documents (Enter / Upload)",
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.headingAccent,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Spacer(Modifier.height(8.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ProfileKycDocumentTile(
+                    docName = "PAN Card",
+                    docValue = panValue ?: "Not entered",
+                    isUploaded = profile?.panDocUploaded == true,
+                    onClick = onOpenKycModal,
+                    testTag = "profile_kyc_doc_pan"
+                )
+                ProfileKycDocumentTile(
+                    docName = "Aadhaar Card",
+                    docValue = aadhaarMasked ?: "Not entered",
+                    isUploaded = profile?.aadhaarDocUploaded == true,
+                    onClick = onOpenKycModal,
+                    testTag = "profile_kyc_doc_aadhaar"
+                )
+                ProfileKycDocumentTile(
+                    docName = "Voter ID (EPIC)",
+                    docValue = voterValue ?: "Not entered",
+                    isUploaded = profile?.voterIdDocUploaded == true,
+                    onClick = onOpenKycModal,
+                    testTag = "profile_kyc_doc_voter"
+                )
+            }
+
+            if (skillValue != null) {
+                Spacer(Modifier.height(8.dp))
+                KycDetailRow(label = "Task Skill", value = skillValue)
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            // 2. DigiLocker & Aadhaar eSign Verification Flow Section (Stored in Firestore)
+            Text(
+                text = "Authenticity Verification Flow",
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.headingAccent,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Spacer(Modifier.height(8.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ProfileVerificationFlowRow(
+                    title = "DigiLocker Verification",
+                    subtitle = digiRef?.let { "Ref: $it" } ?: "Verify issued PAN / Aadhaar via digilocker.gov.in",
+                    status = digiLockerStatus,
+                    actionLabel = when (digiLockerStatus) {
+                        TarapurConstants.VERIFY_VERIFIED -> "Verified"
+                        TarapurConstants.VERIFY_SUBMITTED -> "Update"
+                        TarapurConstants.VERIFY_INITIATED -> "Continue"
+                        else -> "Verify"
+                    },
+                    onActionClick = onInitiateDigiLocker,
+                    testTag = "profile_initiate_digilocker_button"
+                )
+
+                ProfileVerificationFlowRow(
+                    title = "Aadhaar eSign Verification",
+                    subtitle = eSignRef?.let { "Ref: $it" } ?: "Complete UIDAI e-KYC & eSign for task trust",
+                    status = aadhaarEsignStatus,
+                    actionLabel = when (aadhaarEsignStatus) {
+                        TarapurConstants.VERIFY_VERIFIED -> "Verified"
+                        TarapurConstants.VERIFY_SUBMITTED -> "Update"
+                        TarapurConstants.VERIFY_INITIATED -> "Continue"
+                        else -> "eSign"
+                    },
+                    onActionClick = onInitiateAadhaarEsign,
+                    testTag = "profile_initiate_esign_button"
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            Row(
+                verticalAlignment = Alignment.Top,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Security,
+                    contentDescription = "KYC Privacy",
+                    tint = colors.headingAccent,
+                    modifier = Modifier
+                        .padding(top = 1.dp)
+                        .size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "Aapke DigiLocker aur Aadhaar eSign verification statuses Firestore me safe rehte hain aur task-based kaam me authenticity badge dikhate hain.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkSecondary
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            Button(
+                onClick = onOpenKycModal,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.primaryActionBg,
+                    contentColor = colors.primaryActionFg
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .testTag("open_kyc_modal_button")
+            ) {
+                Icon(
+                    imageVector = if (kycStatus == "UNVERIFIED") Icons.Filled.Fingerprint else Icons.Filled.Edit,
+                    contentDescription = "Manage Profile KYC",
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (kycStatus == "UNVERIFIED") {
+                        "Upload / Enter Documents & Verify KYC"
+                    } else {
+                        "Edit Profile KYC & Documents"
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileKycDocumentTile(
+    docName: String,
+    docValue: String,
+    isUploaded: Boolean,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    val colors = LocalTarapurColors.current
+    Surface(
+        color = colors.subtleSurface,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = docName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.inkSecondary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = docValue,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (docValue == "Not entered") colors.inkTertiary else colors.inkPrimary,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Surface(
+                color = if (isUploaded) colors.successBg else colors.cardSurface,
+                shape = RoundedCornerShape(50)
+            ) {
+                Text(
+                    text = if (isUploaded) "Doc Uploaded ✓" else "Add / Upload",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isUploaded) colors.successFg else colors.headingAccent,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileVerificationFlowRow(
+    title: String,
+    subtitle: String,
+    status: String,
+    actionLabel: String,
+    onActionClick: () -> Unit,
+    testTag: String
+) {
+    val colors = LocalTarapurColors.current
+    Surface(
+        color = colors.subtleSurface,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, colors.limeTintBorder, RoundedCornerShape(14.dp))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.inkPrimary,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.height(3.dp))
+                VerificationStepBadge(status = status)
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.inkSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(
+                onClick = onActionClick,
+                border = BorderStroke(1.2.dp, colors.limeTintBorder),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag(testTag)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.OpenInBrowser,
+                    contentDescription = title,
+                    tint = colors.headingAccent,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = actionLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.headingAccent,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuestProfileKycCard(
+    onStartKycUpdate: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalTarapurColors.current
+    Surface(
+        color = colors.cardSurface,
+        shape = RoundedCornerShape(22.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, colors.limeTintBorder, RoundedCornerShape(22.dp))
+            .testTag("profile_guest_kyc_card")
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.limeTintBg)
+                        .border(1.dp, colors.limeTintBorder, RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Badge,
+                        contentDescription = "Profile KYC",
+                        tint = colors.limeTintFg,
+                        modifier = Modifier.size(23.dp)
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Profile KYC",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.headingAccent,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "PAN • Aadhaar • Voter ID • DigiLocker • eSign",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.inkSecondary
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            Text(
+                text = "Apne Profile KYC me PAN Card, Aadhaar (last 4), aur Voter ID details upload/enter karein aur DigiLocker + Aadhaar eSign se verify karke task-based work ke liye Verified Authenticity Badge payein.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkSecondary
+            )
+
+            Spacer(Modifier.height(14.dp))
+
+            Button(
+                onClick = onStartKycUpdate,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.primaryActionBg,
+                    contentColor = colors.primaryActionFg
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("guest_open_kyc_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.VerifiedUser,
+                    contentDescription = "Login to complete Profile KYC",
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Login karke Profile KYC Complete Karein",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun KycDetailRow(
+    label: String,
+    value: String
+) {
+    val colors = LocalTarapurColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(
+            text = "$label:",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.inkSecondary,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.width(124.dp)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.inkPrimary,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}

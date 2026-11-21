@@ -1,0 +1,25 @@
+<resources>
+    <string name="app_name">Tarapur Help &amp; Seva</string>
+    <string name="location_label">Your Location</string>
+    <string name="location_value">Tarapur, Munger, Bihar, 813221</string>
+    <string name="hero_title">Need help?</string>
+    <string name="hero_helpers_badge">4 Helpers within 3KM</string>
+    <string name="hero_subtitle">Trusted Tarapur neighbors ready for quick errands, pickups, and home repairs.</string>
+    <string name="action_create_task">Create Task</string>
+    <string name="section_nearby_opportunities">Nearby Opportunities</string>
+    <string name="safety_tips_title">Safety tips for Tarapur users</string>
+    <string name="footer_love_tarapur">Made with love in Tarapur, Munger</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_sarkari_seva">Sarkari Seva</string>
+    <string name="nav_my_tasks">MyTasks</string>
+    <string name="nav_profile">Profile</string>
+    <string name="sarkari_hub_title">Tarapur Block &amp; Sarkari Seva Hub</string>
+    <string name="tab_helping_others">Helping Others</string>
+    <string name="tab_my_posted_tasks">My Posted Tasks</string>
+    <string name="tab_meri_shikayatein">Meri Shikayatein</string>
+    <string name="action_verify_kyc">Verify Your Profile / KYC</string>
+    <string name="action_sign_in_google">Sign in with Google</string>
+    <string name="action_sign_out">Sign Out</string>
+    <string name="action_apply_helper">Apply as Helper</string>
+    <string name="action_whatsapp">WhatsApp</string>
+</resources>

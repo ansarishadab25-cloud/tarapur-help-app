@@ -1,0 +1,98 @@
+package com.example.util
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+
+object ExternalIntentHelper {
+
+    fun openOfficialPortal(context: Context, url: String) {
+        val cleanUrl = url.trim()
+        if (cleanUrl.isBlank()) return
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(cleanUrl)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            context.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(
+                context,
+                "No browser available to open $cleanUrl",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    fun dialHelpline(context: Context, rawPhone: String) {
+        val cleaned = rawPhone.filter { it.isDigit() || it == '+' }
+        if (cleaned.isBlank()) return
+        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$cleaned")).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            context.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(
+                context,
+                "Unable to open dialer for $cleaned",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    fun sendShikayatEmail(
+        context: Context,
+        recipientEmail: String,
+        subject: String,
+        body: String
+    ) {
+        val cleanEmail = recipientEmail.trim()
+        if (cleanEmail.isBlank()) return
+        val mailtoUri = Uri.parse(
+            "mailto:${Uri.encode(cleanEmail)}?subject=${Uri.encode(subject)}&body=${Uri.encode(body)}"
+        )
+        val sendToIntent = Intent(Intent.ACTION_SENDTO, mailtoUri).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            context.startActivity(sendToIntent)
+        } catch (_: ActivityNotFoundException) {
+            val fallbackIntent = Intent(Intent.ACTION_VIEW, mailtoUri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                context.startActivity(fallbackIntent)
+            } catch (_: ActivityNotFoundException) {
+                Toast.makeText(
+                    context,
+                    "No email app found. Application copied or ready for $cleanEmail",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    fun openSmsComposer(
+        context: Context,
+        phoneNumber: String,
+        body: String
+    ) {
+        val cleaned = phoneNumber.filter { it.isDigit() || it == '+' }
+        if (cleaned.isBlank()) return
+        val smsIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$cleaned")).apply {
+            putExtra("sms_body", body)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            context.startActivity(smsIntent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(
+                context,
+                "SMS app not found. Send \"$body\" to $cleaned",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+}

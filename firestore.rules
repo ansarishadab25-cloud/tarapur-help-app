@@ -1,0 +1,507 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL PRIMITIVES ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Strict Admin Check: ONLY this verified admin email can access Admin Dashboard & moderation actions
+    function isAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email == 'ansarishadab25@gmail.com';
+    }
+
+    function isUserBlocked() {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('blocked', false) == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTarapurArea(area) {
+      return area is string && area in [
+        'Ward 01: Ibrahimpur Uttari Tola, Ghazipur (इब्राहिमपुर उत्तरी टोला, गाजीपुर)',
+        'Ward 02: Ibrahimpur Dakshini Tola, Ghazipur (इब्राहिमपुर दक्षिणी टोला, गाजीपुर)',
+        'Ward 03: Bichla Mohalla, Ghazipur (बिचला मोहल्ला, गाजीपुर)',
+        'Ward 04: Camp Mohalla, Ghazipur (कैम्प मोहल्ला, गाजीपुर)',
+        'Ward 05: Vanshipur Fazliganj (वंशीपुर फजलीगंज)',
+        'Ward 06: Purani Bazaar Dhobi Tola (पुरानी बाजार धोबी टोला)',
+        'Ward 07: Urdupar (उर्दूपार)',
+        'Ward 08: Sondiha (सोनडिहा)',
+        'Ward 09: Kushwaha Colony Rajguru & Sondiha (कुशवाहा कॉलोनी राजगुरु एवं सोनडिहा)',
+        'Ward 10: Rajguru, Ghazipur (राजगुरू, गाजीपुर)',
+        'Ward 11: Keshri & Teli Tola, Purani Bazaar (केशरी व तेली टोला, पुरानी बाजार)',
+        'Ward 12: Gogachak (गोगाचक)',
+        'Ward 13: Das Tola & Gurilam Tola, Purani Bazaar (दास टोला व गुरिलम टोला, पुरानी बाजार)',
+        'Ward 14: Gandhinagar & Kumhar Tola, Tarapur (गाँधीनगर व कुम्हार टोला, तारापुर)',
+        'Ward 15: Dhauni (धौनी)',
+        'Ward 16: Loharsari & Gohanganj Bhagat Tola (लोहरसारी व गोहनगंज भगत टोला)',
+        'Ward 17: Mohanganj Parwana Tola (मोहनगंज पारवाना टोला)',
+        'Rural / Gram Panchayat (Tarapur Block Villages)',
+        'Tarapur Bazaar',
+        'Tarapur Gazipur',
+        'Shahid Chowk',
+        'Rangaon',
+        'Goga Chak',
+        'Asarganj Road'
+      ];
+    }
+
+    function isValidCategory(category) {
+      return category is string && category in [
+        'Quick Help',
+        'Pickup & Delivery',
+        'Repair & Tech',
+        'Urgent Blood Needed'
+      ];
+    }
+
+    function isValidBloodGroup(bg) {
+      return bg is string && bg in [
+        '', 'A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'
+      ];
+    }
+
+    function isValidKycIdType(idType) {
+      return idType is string && idType in [
+        'Aadhaar Card',
+        'Voter ID',
+        'PAN Card'
+      ];
+    }
+
+    function isValidKycVerificationMethod(method) {
+      return method is string && method in [
+        '',
+        'Manual ID',
+        'DigiLocker',
+        'Aadhaar eSign',
+        'DigiLocker + Aadhaar eSign'
+      ];
+    }
+
+    function isValidVerificationStepStatus(status) {
+      return status is string && status in [
+        'NOT_STARTED',
+        'INITIATED',
+        'SUBMITTED',
+        'VERIFIED'
+      ];
+    }
+
+    function isOwnerAllowedVerificationStepStatus(status) {
+      return status is string && status in [
+        'NOT_STARTED',
+        'INITIATED',
+        'SUBMITTED'
+      ];
+    }
+
+    function isOwnerAllowedStepTransition(incomingVal, existingVal) {
+      return incomingVal == existingVal || isOwnerAllowedVerificationStepStatus(incomingVal);
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+
+    function isValidUserProfile(data, targetUid) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userId == targetUid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.email is string && data.email.size() <= 120 &&
+             isValidTarapurArea(data.preferredArea) &&
+             data.whatsappNumber is string && data.whatsappNumber.size() <= 15 &&
+             (data.whatsappNumber == '' || data.whatsappNumber.matches('^[0-9]{10,15}$')) &&
+             data.kycStatus is string && data.kycStatus in ['UNVERIFIED', 'SUBMITTED', 'VERIFIED'] &&
+             (!('blocked' in data) || data.blocked is bool) &&
+             (!('kycFullName' in data) || (data.kycFullName is string && data.kycFullName.size() >= 2 && data.kycFullName.size() <= 80)) &&
+             (!('kycIdType' in data) || isValidKycIdType(data.kycIdType)) &&
+             (!('kycIdLast4' in data) || (data.kycIdLast4 is string && data.kycIdLast4.size() == 4 && data.kycIdLast4.matches('^[A-Z0-9]{4}$'))) &&
+             (!('kycAadhaarLast4' in data) || (data.kycAadhaarLast4 is string && (data.kycAadhaarLast4 == '' || data.kycAadhaarLast4.matches('^[0-9]{4}$')))) &&
+             (!('kycPanNumber' in data) || (data.kycPanNumber is string && (data.kycPanNumber == '' || data.kycPanNumber.matches('^[A-Z]{5}[0-9]{4}[A-Z]$')))) &&
+             (!('kycVoterIdNumber' in data) || (data.kycVoterIdNumber is string && (data.kycVoterIdNumber == '' || data.kycVoterIdNumber.matches('^[A-Z0-9/-]{6,20}$')))) &&
+             (!('kycVerificationMethod' in data) || isValidKycVerificationMethod(data.kycVerificationMethod)) &&
+             (!('kycDigiLockerRef' in data) || (data.kycDigiLockerRef is string && data.kycDigiLockerRef.size() <= 100)) &&
+             (!('kycAadhaarEsignRef' in data) || (data.kycAadhaarEsignRef is string && data.kycAadhaarEsignRef.size() <= 100)) &&
+             (!('kycFullAddress' in data) || (data.kycFullAddress is string && data.kycFullAddress.size() <= 200)) &&
+             (!('kycPrimarySkill' in data) || (data.kycPrimarySkill is string && data.kycPrimarySkill.size() <= 100)) &&
+             (!('kycArea' in data) || isValidTarapurArea(data.kycArea)) &&
+             (!('kycDocAttached' in data) || data.kycDocAttached is bool) &&
+             (!('panDocUploaded' in data) || data.panDocUploaded is bool) &&
+             (!('aadhaarDocUploaded' in data) || data.aadhaarDocUploaded is bool) &&
+             (!('voterIdDocUploaded' in data) || data.voterIdDocUploaded is bool) &&
+             (!('digiLockerStatus' in data) || isValidVerificationStepStatus(data.digiLockerStatus)) &&
+             (!('aadhaarEsignStatus' in data) || isValidVerificationStepStatus(data.aadhaarEsignStatus)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidHelpTask(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.posterName is string && data.posterName.size() >= 1 && data.posterName.size() <= 80 &&
+             data.title is string && data.title.size() >= 3 && data.title.size() <= 100 &&
+             data.description is string && data.description.size() >= 5 && data.description.size() <= 500 &&
+             isValidCategory(data.category) &&
+             data.budgetInr is int && (
+               (data.category == 'Urgent Blood Needed' && data.budgetInr == 0) ||
+               (data.budgetInr >= 50 && data.budgetInr <= 100000)
+             ) &&
+             (!('bloodGroup' in data) || isValidBloodGroup(data.bloodGroup)) &&
+             (!('hospitalName' in data) || (data.hospitalName is string && data.hospitalName.size() <= 120)) &&
+             data.whatsappNumber is string && data.whatsappNumber.size() >= 10 && data.whatsappNumber.size() <= 15 &&
+             data.whatsappNumber.matches('^[0-9]{10,15}$') &&
+             data.endDate is string && data.endDate.size() >= 4 && data.endDate.size() <= 30 &&
+             isValidTarapurArea(data.area) &&
+             data.status is string && data.status in ['pending', 'approved', 'completed'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidHelperApplication(data, ownerUid) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userId == ownerUid &&
+             (!('helperName' in data) || (data.helperName is string && data.helperName.size() >= 1 && data.helperName.size() <= 80)) &&
+             data.taskId is string && data.taskId.size() >= 1 && data.taskId.size() <= 128 &&
+             data.taskTitle is string && data.taskTitle.size() >= 1 && data.taskTitle.size() <= 120 &&
+             isValidCategory(data.taskCategory) &&
+             isValidTarapurArea(data.taskArea) &&
+             data.budgetInr is int && (
+               (data.taskCategory == 'Urgent Blood Needed' && data.budgetInr == 0) ||
+               (data.budgetInr >= 50 && data.budgetInr <= 100000)
+             ) &&
+             (!('posterUserId' in data) || (data.posterUserId is string && data.posterUserId.size() <= 128)) &&
+             data.posterName is string && data.posterName.size() >= 1 && data.posterName.size() <= 80 &&
+             data.posterWhatsapp is string && data.posterWhatsapp.size() >= 10 && data.posterWhatsapp.size() <= 15 &&
+             data.posterWhatsapp.matches('^[0-9]{10,15}$') &&
+             data.helperMessage is string && data.helperMessage.size() >= 3 && data.helperMessage.size() <= 400 &&
+             data.helperPhone is string && data.helperPhone.size() >= 10 && data.helperPhone.size() <= 15 &&
+             data.helperPhone.matches('^[0-9]{10,15}$') &&
+             (!('helperKycStatus' in data) || (data.helperKycStatus is string && data.helperKycStatus in ['UNVERIFIED', 'SUBMITTED', 'VERIFIED'])) &&
+             (!('helperArea' in data) || (data.helperArea is string && data.helperArea.size() <= 160)) &&
+             (!('helperKycSummary' in data) || (data.helperKycSummary is string && data.helperKycSummary.size() <= 240)) &&
+             (!('helperVerificationMethod' in data) || isValidKycVerificationMethod(data.helperVerificationMethod)) &&
+             (!('helperDigiLockerStatus' in data) || isValidVerificationStepStatus(data.helperDigiLockerStatus)) &&
+             (!('helperAadhaarEsignStatus' in data) || isValidVerificationStepStatus(data.helperAadhaarEsignStatus)) &&
+             (!('helperSkill' in data) || (data.helperSkill is string && data.helperSkill.size() <= 100)) &&
+             data.status is string && data.status in ['APPLIED', 'COMPLETED'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCivicComplaint(data, ownerUid) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userId == ownerUid &&
+             (!('citizenName' in data) || (data.citizenName is string && data.citizenName.size() <= 80)) &&
+             (!('citizenMobile' in data) || (data.citizenMobile is string && data.citizenMobile.size() <= 18)) &&
+             data.title is string && data.title.size() >= 3 && data.title.size() <= 140 &&
+             data.department is string && data.department.size() >= 2 && data.department.size() <= 100 &&
+             data.area is string && data.area.size() >= 2 && data.area.size() <= 160 &&
+             data.details is string && data.details.size() >= 5 && data.details.size() <= 2500 &&
+             (!('officerEmail' in data) || (data.officerEmail is string && data.officerEmail.size() <= 120)) &&
+             (!('portalUrl' in data) || (data.portalUrl is string && data.portalUrl.size() <= 300)) &&
+             data.status is string && data.status in ['DRAFT', 'SUBMITTED', 'RESOLVED'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // --- COLLECTION RULES ---
+
+    // 1. User Profiles & KYC (Owner-only + Admin management for Verify Helper & Block/Unblock)
+    match /users/{userId} {
+      allow get: if isAdmin() || (isSignedIn() && isValidId(userId) && request.auth.uid == userId);
+      allow list: if isAdmin() || (isSignedIn() && request.auth.uid == userId);
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().kycStatus in ['UNVERIFIED', 'SUBMITTED'] &&
+                       isOwnerAllowedVerificationStepStatus(incoming().get('digiLockerStatus', 'NOT_STARTED')) &&
+                       isOwnerAllowedVerificationStepStatus(incoming().get('aadhaarEsignStatus', 'NOT_STARTED')) &&
+                       incoming().get('blocked', false) == false &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'email', 'preferredArea',
+                         'whatsappNumber', 'kycStatus', 'blocked', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'email', 'preferredArea',
+                         'whatsappNumber', 'kycStatus', 'blocked', 'kycFullName', 'kycIdType',
+                         'kycIdLast4', 'kycAadhaarLast4', 'kycPanNumber', 'kycVoterIdNumber',
+                         'kycVerificationMethod', 'kycDigiLockerRef', 'kycAadhaarEsignRef',
+                         'kycFullAddress', 'kycPrimarySkill', 'kycArea', 'kycDocAttached',
+                         'panDocUploaded', 'aadhaarDocUploaded', 'voterIdDocUploaded',
+                         'digiLockerStatus', 'aadhaarEsignStatus',
+                         'createdAt', 'updatedAt'
+                       ]);
+
+      allow update: if isSignedIn() && isValidId(userId) && (
+        // Admin moderation: Verify Helper (kycStatus + DigiLocker/Aadhaar eSign verification) or Block / Unblock user
+        (
+          isAdmin() &&
+          isValidUserProfile(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'kycStatus', 'digiLockerStatus', 'aadhaarEsignStatus', 'blocked', 'updatedAt'
+          ])
+        ) ||
+        // Self-service owner updates (cannot self-verify kycStatus/digiLockerStatus/aadhaarEsignStatus or self-unblock)
+        (
+          request.auth.uid == userId &&
+          isValidUserProfile(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().get('blocked', false) == existing().get('blocked', false) && (
+            // Basic profile info update
+            (
+              incoming().kycStatus == existing().kycStatus &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'displayName', 'preferredArea', 'whatsappNumber', 'updatedAt'
+              ])
+            ) ||
+            // DigiLocker / Aadhaar eSign step initiation or reference submission (never self-verified)
+            (
+              incoming().kycStatus == existing().kycStatus &&
+              isOwnerAllowedStepTransition(
+                incoming().get('digiLockerStatus', 'NOT_STARTED'),
+                existing().get('digiLockerStatus', 'NOT_STARTED')
+              ) &&
+              isOwnerAllowedStepTransition(
+                incoming().get('aadhaarEsignStatus', 'NOT_STARTED'),
+                existing().get('aadhaarEsignStatus', 'NOT_STARTED')
+              ) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'digiLockerStatus', 'aadhaarEsignStatus',
+                'kycDigiLockerRef', 'kycAadhaarEsignRef', 'kycVerificationMethod',
+                'updatedAt'
+              ])
+            ) ||
+            // Full Profile KYC submission / update (PAN, Aadhaar, Voter ID + doc uploads + DigiLocker/eSign)
+            (
+              incoming().kycStatus == 'SUBMITTED' &&
+              isOwnerAllowedStepTransition(
+                incoming().get('digiLockerStatus', 'NOT_STARTED'),
+                existing().get('digiLockerStatus', 'NOT_STARTED')
+              ) &&
+              isOwnerAllowedStepTransition(
+                incoming().get('aadhaarEsignStatus', 'NOT_STARTED'),
+                existing().get('aadhaarEsignStatus', 'NOT_STARTED')
+              ) &&
+              incoming().keys().hasAll(['kycFullName', 'kycIdType', 'kycIdLast4', 'kycArea']) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'displayName', 'preferredArea', 'whatsappNumber',
+                'kycStatus', 'kycFullName', 'kycIdType', 'kycIdLast4',
+                'kycAadhaarLast4', 'kycPanNumber', 'kycVoterIdNumber',
+                'kycVerificationMethod', 'kycDigiLockerRef', 'kycAadhaarEsignRef',
+                'kycFullAddress', 'kycPrimarySkill',
+                'kycArea', 'kycDocAttached',
+                'panDocUploaded', 'aadhaarDocUploaded', 'voterIdDocUploaded',
+                'digiLockerStatus', 'aadhaarEsignStatus',
+                'updatedAt'
+              ])
+            )
+          )
+        )
+      );
+
+      allow delete: if isAdmin() || (isSignedIn() && isValidId(userId) && request.auth.uid == userId);
+    }
+
+    // 2. Community Help Tasks (Guest-readable for 'approved' only; Pending approval required on create; Admin full control)
+    match /tasks/{taskId} {
+      allow get: if isValidId(taskId) && (
+        isAdmin() ||
+        existing().status == 'approved' ||
+        (isSignedIn() && existing().userId == request.auth.uid)
+      );
+
+      // Guests & regular users can ONLY list status == 'approved' OR their own tasks; Admin can list all
+      allow list: if isAdmin() ||
+                     resource.data.status == 'approved' ||
+                     (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       !isUserBlocked() &&
+                       isValidId(taskId) &&
+                       isValidHelpTask(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       incoming().keys().hasAll([
+                         'userId', 'posterName', 'title', 'description', 'category',
+                         'budgetInr', 'whatsappNumber', 'endDate', 'area', 'status',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'posterName', 'title', 'description', 'category',
+                         'budgetInr', 'whatsappNumber', 'endDate', 'area', 'status',
+                         'bloodGroup', 'hospitalName', 'createdAt', 'updatedAt'
+                       ]);
+
+      allow update: if isSignedIn() && isValidId(taskId) && isValidHelpTask(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+        // Admin can approve pending tasks or update status
+        (
+          isAdmin() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        ) ||
+        // Owner (non-blocked) can mark own task completed or edit details without self-approving
+        (
+          !isUserBlocked() &&
+          existing().userId == request.auth.uid &&
+          existing().status != 'completed' && (
+            (incoming().status == 'completed' &&
+             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+            (incoming().status == existing().status &&
+             incoming().diff(existing()).affectedKeys().hasOnly([
+               'title', 'description', 'category', 'budgetInr',
+               'whatsappNumber', 'endDate', 'area', 'bloodGroup', 'hospitalName', 'updatedAt'
+             ]))
+          )
+        )
+      );
+
+      allow delete: if isValidId(taskId) && (
+        isAdmin() || (isSignedIn() && existing().userId == request.auth.uid)
+      );
+    }
+
+    // 3. Helper Applications (Helper owner + Task Poster visibility for masked KYC + Admin Dashboard)
+    match /helper_applications/{applicationId} {
+      allow get: if isValidId(applicationId) && (
+        isAdmin() ||
+        (isSignedIn() && (
+          existing().userId == request.auth.uid ||
+          existing().get('posterUserId', '') == request.auth.uid
+        ))
+      );
+
+      allow list: if isAdmin() || (
+        isSignedIn() && (
+          resource.data.userId == request.auth.uid ||
+          resource.data.posterUserId == request.auth.uid
+        )
+      );
+
+      allow create: if isSignedIn() &&
+                       !isUserBlocked() &&
+                       isValidId(applicationId) &&
+                       isValidHelperApplication(incoming(), request.auth.uid) &&
+                       incoming().status == 'APPLIED' &&
+                       incoming().keys().hasAll([
+                         'userId', 'helperName', 'taskId', 'taskTitle', 'taskCategory', 'taskArea',
+                         'budgetInr', 'posterName', 'posterWhatsapp', 'helperMessage',
+                         'helperPhone', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'helperName', 'taskId', 'taskTitle', 'taskCategory', 'taskArea',
+                         'budgetInr', 'posterUserId', 'posterName', 'posterWhatsapp', 'helperMessage',
+                         'helperPhone', 'helperKycStatus', 'helperArea', 'helperKycSummary',
+                         'helperVerificationMethod', 'helperDigiLockerStatus', 'helperAadhaarEsignStatus',
+                         'helperSkill', 'status', 'createdAt', 'updatedAt'
+                       ]);
+
+      allow update: if isSignedIn() &&
+                       !isUserBlocked() &&
+                       isValidId(applicationId) &&
+                       (isAdmin() || existing().userId == request.auth.uid) &&
+                       isValidHelperApplication(incoming(), existing().userId) &&
+                       existing().status != 'COMPLETED' &&
+                       incoming().userId == existing().userId &&
+                       incoming().taskId == existing().taskId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().status == 'COMPLETED' &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isValidId(applicationId) && (
+        isAdmin() || (isSignedIn() && existing().userId == request.auth.uid)
+      );
+    }
+
+    // 4. Public / Citizen Civic Shikayatein (Top-level so Admin Dashboard views all; regular users strictly owner-scoped)
+    match /complaints/{complaintId} {
+      allow get: if isValidId(complaintId) && (
+        isAdmin() || (isSignedIn() && existing().userId == request.auth.uid)
+      );
+
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(complaintId) &&
+                       isValidCivicComplaint(incoming(), request.auth.uid) &&
+                       incoming().status in ['DRAFT', 'SUBMITTED'] &&
+                       incoming().keys().hasAll([
+                         'userId', 'citizenName', 'citizenMobile', 'title', 'department', 'area', 'details',
+                         'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'citizenName', 'citizenMobile', 'title', 'department', 'area', 'details',
+                         'officerEmail', 'portalUrl', 'status', 'createdAt', 'updatedAt'
+                       ]);
+
+      allow update: if isSignedIn() &&
+                       isValidId(complaintId) &&
+                       (isAdmin() || existing().userId == request.auth.uid) &&
+                       isValidCivicComplaint(incoming(), existing().userId) &&
+                       existing().status != 'RESOLVED' &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'department', 'area', 'details',
+                         'officerEmail', 'portalUrl', 'status', 'updatedAt'
+                       ]);
+
+      allow delete: if isValidId(complaintId) && (
+        isAdmin() || (isSignedIn() && existing().userId == request.auth.uid)
+      );
+    }
+
+    // 5. Public App Settings: Voluntary Support UPI Configuration (Public read; strict Admin-only writes)
+    function isValidSupportUpiSettings(data) {
+      return data.enabled is bool &&
+             data.deepLinkUpiId is string && data.deepLinkUpiId.size() >= 3 && data.deepLinkUpiId.size() <= 120 &&
+             data.deepLinkUpiId.matches('^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$') &&
+             data.copyUpiId is string && data.copyUpiId.size() >= 3 && data.copyUpiId.size() <= 120 &&
+             data.copyUpiId.matches('^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$') &&
+             data.receiverName is string && data.receiverName.size() >= 2 && data.receiverName.size() <= 100 &&
+             data.customQrBase64 is string && data.customQrBase64.size() <= 350000 &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /app_settings/{docId} {
+      allow get: if docId == 'support_upi';
+      allow list: if isAdmin();
+
+      allow create, update: if docId == 'support_upi' &&
+                               isAdmin() &&
+                               isValidSupportUpiSettings(incoming()) &&
+                               incoming().keys().hasAll([
+                                 'enabled', 'deepLinkUpiId', 'copyUpiId',
+                                 'receiverName', 'customQrBase64', 'updatedAt'
+                               ]) &&
+                               incoming().keys().hasOnly([
+                                 'enabled', 'deepLinkUpiId', 'copyUpiId',
+                                 'receiverName', 'customQrBase64', 'updatedAt'
+                               ]);
+
+      allow delete: if docId == 'support_upi' && isAdmin();
+    }
+  }
+}

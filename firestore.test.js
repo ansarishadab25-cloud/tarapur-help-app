@@ -1,0 +1,504 @@
+const {
+  initializeTestEnvironment,
+  assertFails,
+  assertSucceeds,
+} = require("@firebase/rules-unit-testing");
+const { test, before, after, beforeEach } = require("node:test");
+const fs = require("node:fs");
+
+let testEnv;
+const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
+const ALICE_UID = "alice_tarapur_123";
+const BOB_UID = "bob_tarapur_456";
+const ADMIN_UID = "admin_tarapur_001";
+const ADMIN_EMAIL = "ansarishadab25@gmail.com";
+
+const [emulatorHost, emulatorPortStr] = (
+  process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085"
+).split(":");
+const emulatorPort = parseInt(emulatorPortStr, 10);
+
+before(async () => {
+  const rules = fs.readFileSync("./firestore.rules", "utf8");
+  testEnv = await initializeTestEnvironment({
+    projectId: PROJECT_ID,
+    firestore: {
+      rules,
+      host: emulatorHost,
+      port: emulatorPort,
+    },
+  });
+});
+
+after(async () => {
+  if (testEnv) {
+    await testEnv.cleanup();
+  }
+});
+
+beforeEach(async () => {
+  if (testEnv) {
+    await testEnv.clearFirestore();
+  }
+});
+
+function validProfilePayload(uid, email, now, overrides = {}) {
+  return {
+    userId: uid,
+    displayName: "Ravi Kumar",
+    email,
+    preferredArea: "Ward 06: Purani Bazaar Dhobi Tola (पुरानी बाजार धोबी टोला)",
+    whatsappNumber: "919876543210",
+    kycStatus: "UNVERIFIED",
+    blocked: false,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+function validTaskPayload(uid, now, overrides = {}) {
+  return {
+    userId: uid,
+    posterName: "Ravi Kumar",
+    title: "Medicine pickup from Tarapur Bazaar",
+    description: "Need urgent pickup from medical store near Purani Bazaar.",
+    category: "Pickup & Delivery",
+    budgetInr: 250,
+    whatsappNumber: "919876543210",
+    endDate: "Tomorrow",
+    area: "Ward 09: Kushwaha Colony Rajguru & Sondiha (कुशवाहा कॉलोनी राजगुरु एवं सोनडिहा)",
+    status: "pending",
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+function validApplicationPayload(uid, now, overrides = {}) {
+  return {
+    userId: uid,
+    helperName: "Ravi Kumar",
+    taskId: "task_approved_1",
+    taskTitle: "Urgent Medicine Pickup",
+    taskCategory: "Pickup & Delivery",
+    taskArea: "Ward 12: Gogachak (गोगाचक)",
+    budgetInr: 250,
+    posterName: "Rajeshwar Prasad",
+    posterWhatsapp: "919800001122",
+    helperMessage: "I am near Gogachak and can pick this up now.",
+    helperPhone: "919876543210",
+    status: "APPLIED",
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+function validComplaintPayload(uid, now, overrides = {}) {
+  return {
+    userId: uid,
+    citizenName: "Ravi Kumar",
+    citizenMobile: "9876543210",
+    title: "Broken streetlight near Ward 14",
+    department: "Tarapur Nagar Panchayat (17 Wards)",
+    area: "Ward 14: Gandhinagar & Kumhar Tola, Tarapur (गाँधीनगर व कुम्हार टोला, तारापुर)",
+    details: "Streetlight pole #12 has been off for 4 days causing safety issues.",
+    officerEmail: "contact@np-tarapur.org.in",
+    portalUrl: "https://www.tarapurnagarpanchayat.in/grievance",
+    status: "SUBMITTED",
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+// 1. Guest Mode: can browse ONLY approved tasks; denied on pending tasks, users, applications, complaints, and all writes
+test("Guest Mode: reads approved tasks only; blocked from pending tasks, private collections, and writes", async () => {
+  const now = new Date(Date.now() - 3000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("tasks").doc("t_approved").set(validTaskPayload(ALICE_UID, now, { status: "approved" }));
+    await db.collection("tasks").doc("t_pending").set(validTaskPayload(ALICE_UID, now, { status: "pending" }));
+    await db.collection("users").doc(ALICE_UID).set(validProfilePayload(ALICE_UID, "alice@example.com", now));
+  });
+
+  const guestDb = testEnv.unauthenticatedContext().firestore();
+
+  // Guests can browse approved Nearby Opportunities
+  await assertSucceeds(guestDb.collection("tasks").where("status", "==", "approved").get());
+  await assertSucceeds(guestDb.collection("tasks").doc("t_approved").get());
+
+  // Guests CANNOT read pending tasks, unfiltered tasks, users, applications, or complaints
+  await assertFails(guestDb.collection("tasks").doc("t_pending").get());
+  await assertFails(guestDb.collection("tasks").where("status", "==", "pending").get());
+  await assertFails(guestDb.collection("tasks").get());
+  await assertFails(guestDb.collection("users").doc(ALICE_UID).get());
+  await assertFails(guestDb.collection("helper_applications").get());
+  await assertFails(guestDb.collection("complaints").get());
+
+  // Guests CANNOT create any records
+  await assertFails(guestDb.collection("tasks").doc("t_guest").set(validTaskPayload(ALICE_UID, now)));
+});
+
+// 2. Task Approval Flow: normal user creates ONLY pending tasks; cannot self-approve; only Admin approves/deletes others
+test("Task Moderation: users create pending tasks only; Admin approves and deletes; non-admin cannot approve", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com" }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@example.com" }).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL }).firestore();
+  const created = new Date(Date.now() - 5000);
+
+  // Normal user cannot bypass moderation by creating directly with status: approved
+  await assertFails(
+    aliceDb.collection("tasks").doc("t_bypass").set(validTaskPayload(ALICE_UID, created, { status: "approved" }))
+  );
+
+  // Normal user creates with status: pending
+  await assertSucceeds(
+    aliceDb.collection("tasks").doc("t_1").set(validTaskPayload(ALICE_UID, created, { status: "pending" }))
+  );
+
+  // Normal user cannot self-approve their own pending task
+  await assertFails(
+    aliceDb.collection("tasks").doc("t_1").update({
+      status: "approved",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Another regular user (Bob) cannot approve or list all tasks
+  await assertFails(
+    bobDb.collection("tasks").doc("t_1").update({
+      status: "approved",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(bobDb.collection("tasks").get());
+
+  // Admin can list ALL tasks and approve t_1
+  await assertSucceeds(adminDb.collection("tasks").get());
+  await assertSucceeds(
+    adminDb.collection("tasks").doc("t_1").update({
+      status: "approved",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Admin can delete any user's task
+  await assertSucceeds(adminDb.collection("tasks").doc("t_1").delete());
+});
+
+// 3. Blocked Users Enforcement: Admin can block/unblock & verify helper; blocked users cannot post tasks or apply
+test("Users & KYC + Blocked Enforcement: Admin toggles Verify/Block; blocked user cannot post tasks or apply", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com" }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@example.com" }).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL }).firestore();
+  const created = new Date(Date.now() - 5000);
+
+  // Alice creates own profile
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set(validProfilePayload(ALICE_UID, "alice@example.com", created))
+  );
+
+  // Alice cannot self-verify KYC or list all users
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      kycStatus: "VERIFIED",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(bobDb.collection("users").get());
+
+  // Admin lists all users, verifies Alice, and blocks Alice
+  await assertSucceeds(adminDb.collection("users").get());
+  await assertSucceeds(
+    adminDb.collection("users").doc(ALICE_UID).update({
+      kycStatus: "VERIFIED",
+      updatedAt: new Date(Date.now() - 900),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("users").doc(ALICE_UID).update({
+      blocked: true,
+      updatedAt: new Date(Date.now() - 800),
+    })
+  );
+
+  // Blocked Alice CANNOT unblock herself
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      blocked: false,
+      updatedAt: new Date(Date.now() - 700),
+    })
+  );
+
+  // Blocked Alice CANNOT post a new task or submit a helper application
+  await assertFails(
+    aliceDb.collection("tasks").doc("t_blocked").set(validTaskPayload(ALICE_UID, new Date(Date.now() - 500)))
+  );
+  await assertFails(
+    aliceDb.collection("helper_applications").doc("app_blocked").set(validApplicationPayload(ALICE_UID, new Date(Date.now() - 500)))
+  );
+
+  // Admin unblocks Alice -> Alice can create task & application again
+  await assertSucceeds(
+    adminDb.collection("users").doc(ALICE_UID).update({
+      blocked: false,
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("tasks").doc("t_unblocked").set(validTaskPayload(ALICE_UID, new Date(Date.now() - 300)))
+  );
+  await assertSucceeds(
+    aliceDb.collection("helper_applications").doc("app_unblocked").set(validApplicationPayload(ALICE_UID, new Date(Date.now() - 300)))
+  );
+});
+
+// 4. Helper Applications & Public Shikayatein: Owner-scoped for users; full Admin read/delete
+test("Helper Applications & Complaints: owner isolation enforced; Admin lists and deletes all", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com" }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@example.com" }).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL }).firestore();
+  const created = new Date(Date.now() - 4000);
+
+  await assertSucceeds(
+    aliceDb.collection("helper_applications").doc("app_1").set(validApplicationPayload(ALICE_UID, created))
+  );
+  await assertSucceeds(
+    aliceDb.collection("complaints").doc("comp_1").set(validComplaintPayload(ALICE_UID, created))
+  );
+
+  // Owner queries succeed
+  await assertSucceeds(aliceDb.collection("helper_applications").where("userId", "==", ALICE_UID).get());
+  await assertSucceeds(aliceDb.collection("complaints").where("userId", "==", ALICE_UID).get());
+
+  // Cross-user / unfiltered reads fail for non-admin Bob
+  await assertFails(bobDb.collection("helper_applications").get());
+  await assertFails(bobDb.collection("helper_applications").doc("app_1").get());
+  await assertFails(bobDb.collection("complaints").get());
+  await assertFails(bobDb.collection("complaints").doc("comp_1").get());
+
+  // Admin can list all applications & complaints and delete any application
+  await assertSucceeds(adminDb.collection("helper_applications").get());
+  await assertSucceeds(adminDb.collection("complaints").get());
+  await assertSucceeds(adminDb.collection("helper_applications").doc("app_1").delete());
+});
+
+// 5. Voluntary Support UPI Settings: Public read (Guest + Signed-in), strict Admin-only write
+test("Support UPI Settings: Guests and users can read; only Admin can update UPI settings", async () => {
+  const guestDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com" }).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL }).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  const validUpiPayload = {
+    enabled: true,
+    deepLinkUpiId: "BHARATPE.0104652875@indus",
+    copyUpiId: "9768886886@ptyes",
+    receiverName: "MOHAMMAD SHADAB AFTAB ANSARI",
+    customQrBase64: "",
+    updatedAt: now,
+  };
+
+  // Guests and non-admin users CANNOT write Support UPI settings
+  await assertFails(guestDb.collection("app_settings").doc("support_upi").set(validUpiPayload));
+  await assertFails(aliceDb.collection("app_settings").doc("support_upi").set(validUpiPayload));
+
+  // Admin CAN write valid Support UPI settings
+  await assertSucceeds(adminDb.collection("app_settings").doc("support_upi").set(validUpiPayload));
+
+  // Invalid UPI ID rejected even for Admin
+  await assertFails(
+    adminDb.collection("app_settings").doc("support_upi").set({
+      ...validUpiPayload,
+      deepLinkUpiId: "not-a-valid-upi-id",
+    })
+  );
+
+  // Guests and regular users CAN read support_upi settings
+  await assertSucceeds(guestDb.collection("app_settings").doc("support_upi").get());
+  await assertSucceeds(aliceDb.collection("app_settings").doc("support_upi").get());
+
+  // Non-admin CANNOT read arbitrary app_settings doc or list app_settings
+  await assertFails(guestDb.collection("app_settings").doc("other_doc").get());
+  await assertFails(aliceDb.collection("app_settings").get());
+});
+
+// 6. Urgent Blood Needed: allows ₹0 Free Voluntary Help with bloodGroup & hospitalName, rejects ₹0 for regular categories
+test("Urgent Blood Needed: allows ₹0 voluntary blood requests & donor applications; rejects ₹0 for regular tasks", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com" }).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  // Urgent Blood Needed task with budgetInr = 0, bloodGroup = O+, hospitalName succeeds
+  await assertSucceeds(
+    aliceDb.collection("tasks").doc("t_blood_1").set(
+      validTaskPayload(ALICE_UID, now, {
+        title: "Urgent O+ Blood Needed at Anumandal Hospital",
+        description: "Patient admitted in emergency ward needs 1 unit O+ blood urgently.",
+        category: "Urgent Blood Needed",
+        budgetInr: 0,
+        bloodGroup: "O+",
+        hospitalName: "Anumandal Hospital Tarapur",
+        status: "pending",
+      })
+    )
+  );
+
+  // Invalid blood group rejected
+  await assertFails(
+    aliceDb.collection("tasks").doc("t_blood_bad").set(
+      validTaskPayload(ALICE_UID, now, {
+        category: "Urgent Blood Needed",
+        budgetInr: 0,
+        bloodGroup: "Z+",
+        hospitalName: "Anumandal Hospital Tarapur",
+        status: "pending",
+      })
+    )
+  );
+
+  // Regular category with budgetInr = 0 is still rejected
+  await assertFails(
+    aliceDb.collection("tasks").doc("t_reg_zero").set(
+      validTaskPayload(ALICE_UID, now, {
+        category: "Quick Help",
+        budgetInr: 0,
+        status: "pending",
+      })
+    )
+  );
+
+  // Volunteer helper application with budgetInr = 0 for Urgent Blood Needed succeeds
+  await assertSucceeds(
+    aliceDb.collection("helper_applications").doc("app_blood_1").set(
+      validApplicationPayload(ALICE_UID, now, {
+        taskId: "t_blood_1",
+        taskTitle: "Urgent O+ Blood Needed",
+        taskCategory: "Urgent Blood Needed",
+        budgetInr: 0,
+        helperMessage: "I am O+ donor near Tarapur Bazaar and can reach in 15 mins.",
+      })
+    )
+  );
+});
+
+// 7. Helper Multi-ID KYC (PAN + Aadhaar + Voter ID + DigiLocker + Aadhaar eSign) & Task Poster Visibility
+test("Helper Multi-ID KYC & Task Poster Visibility: Helper submits full KYC; Admin verifies; Poster sees masked KYC only", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com" }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@example.com" }).firestore();
+  const charlieDb = testEnv.authenticatedContext("charlie_789", { email: "charlie@example.com" }).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL }).firestore();
+  const created = new Date(Date.now() - 4000);
+
+  // Alice creates profile and submits multi-ID KYC (Aadhaar last 4 + PAN + Voter ID + DigiLocker + Aadhaar eSign)
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set(validProfilePayload(ALICE_UID, "alice@example.com", created))
+  );
+
+  // Alice can initiate DigiLocker verification step (INITIATED) but CANNOT self-verify it to VERIFIED
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      digiLockerStatus: "INITIATED",
+      kycVerificationMethod: "DigiLocker",
+      updatedAt: new Date(Date.now() - 2500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      digiLockerStatus: "VERIFIED",
+      updatedAt: new Date(Date.now() - 2400),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      aadhaarEsignStatus: "VERIFIED",
+      updatedAt: new Date(Date.now() - 2300),
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      displayName: "Ravi Kumar",
+      preferredArea: "Ward 06: Purani Bazaar Dhobi Tola (पुरानी बाजार धोबी टोला)",
+      whatsappNumber: "919876543210",
+      kycStatus: "SUBMITTED",
+      kycFullName: "Ravi Kumar",
+      kycIdType: "Aadhaar Card",
+      kycIdLast4: "4829",
+      kycAadhaarLast4: "4829",
+      kycPanNumber: "ABCDE1234F",
+      kycVoterIdNumber: "BR/14/164/012345",
+      kycVerificationMethod: "DigiLocker + Aadhaar eSign",
+      kycDigiLockerRef: "DL-UIDAI-2026-9981",
+      kycAadhaarEsignRef: "ESIGN-TXN-771234",
+      kycFullAddress: "Near Purani Bazaar Masjid, Tarapur 813221",
+      kycPrimarySkill: "Electrician & Delivery",
+      kycArea: "Ward 06: Purani Bazaar Dhobi Tola (पुरानी बाजार धोबी टोला)",
+      kycDocAttached: true,
+      panDocUploaded: true,
+      aadhaarDocUploaded: true,
+      voterIdDocUploaded: true,
+      digiLockerStatus: "SUBMITTED",
+      aadhaarEsignStatus: "SUBMITTED",
+      updatedAt: new Date(Date.now() - 2000),
+    })
+  );
+
+  // Invalid PAN format rejected
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      kycStatus: "SUBMITTED",
+      kycPanNumber: "INVALID123",
+      updatedAt: new Date(Date.now() - 1800),
+    })
+  );
+
+  // Task Poster (Bob) CANNOT read Alice's private /users/{uid} doc directly (PAN/Voter ID remain private to Owner & Admin)
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).get());
+
+  // Admin CAN read Alice's full KYC doc and verify her (including DigiLocker & Aadhaar eSign statuses)
+  await assertSucceeds(adminDb.collection("users").doc(ALICE_UID).get());
+  await assertSucceeds(
+    adminDb.collection("users").doc(ALICE_UID).update({
+      kycStatus: "VERIFIED",
+      digiLockerStatus: "VERIFIED",
+      aadhaarEsignStatus: "VERIFIED",
+      updatedAt: new Date(Date.now() - 1500),
+    })
+  );
+
+  // Verified Alice can still update preferredArea without resetting KYC
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      preferredArea: "Ward 14: Gandhinagar & Kumhar Tola, Tarapur (गाँधीनगर व कुम्हार टोला, तारापुर)",
+      updatedAt: new Date(Date.now() - 1200),
+    })
+  );
+
+  // Alice applies to Bob's posted task with masked KYC + DigiLocker/Aadhaar eSign authenticity snapshot
+  await assertSucceeds(
+    aliceDb.collection("helper_applications").doc("app_for_bob").set(
+      validApplicationPayload(ALICE_UID, new Date(Date.now() - 1000), {
+        posterUserId: BOB_UID,
+        helperKycStatus: "VERIFIED",
+        helperArea: "Ward 06: Purani Bazaar Dhobi Tola (पुरानी बाजार धोबी टोला)",
+        helperKycSummary: "Aadhaar ••••4829 • PAN ABC••••4F • Voter ID ••••2345",
+        helperVerificationMethod: "DigiLocker + Aadhaar eSign",
+        helperDigiLockerStatus: "VERIFIED",
+        helperAadhaarEsignStatus: "VERIFIED",
+        helperSkill: "Electrician & Delivery",
+      })
+    )
+  );
+
+  // Task Poster (Bob) CAN list and get applications for his own posted tasks
+  await assertSucceeds(bobDb.collection("helper_applications").where("posterUserId", "==", BOB_UID).get());
+  await assertSucceeds(bobDb.collection("helper_applications").doc("app_for_bob").get());
+
+  // Unrelated user (Charlie) CANNOT read Bob's incoming applications
+  await assertFails(charlieDb.collection("helper_applications").doc("app_for_bob").get());
+  await assertFails(charlieDb.collection("helper_applications").where("posterUserId", "==", BOB_UID).get());
+});
+
+

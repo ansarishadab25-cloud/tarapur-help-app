@@ -1,0 +1,6 @@
+{
+  "name": "Tarapur Help & Seva",
+  "description": "Local community help, task marketplace, and Sarkari Seva hub for Tarapur, Munger, Bihar (813221).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

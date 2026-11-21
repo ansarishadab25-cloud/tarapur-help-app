@@ -1,0 +1,118 @@
+{
+  "schemaVersion": "2.1",
+  "projectName": "Tarapur Help & Seva",
+  "adminEmail": "ansarishadab25@gmail.com",
+  "collections": {
+    "users": {
+      "path": "/users/{userId}",
+      "access": "Owner CRUD (no self-verify/unblock); Admin full read + kycStatus/blocked moderation. Stores full Helper KYC (Aadhaar last 4, PAN, Voter ID, DigiLocker ref, Aadhaar eSign ref) strictly private to Owner & Admin.",
+      "fields": {
+        "userId": "string (uid)",
+        "displayName": "string (1..80)",
+        "email": "string (0..120)",
+        "preferredArea": "string (Tarapur 17 Wards + Rural)",
+        "whatsappNumber": "string (empty or 10..15 digits)",
+        "kycStatus": "enum(UNVERIFIED, SUBMITTED, VERIFIED)",
+        "blocked": "boolean",
+        "kycFullName": "optional string (2..80)",
+        "kycIdType": "optional enum(Aadhaar Card, Voter ID, PAN Card)",
+        "kycIdLast4": "optional string (4 alphanumeric/digits)",
+        "kycAadhaarLast4": "optional string (empty or 4 digits)",
+        "kycPanNumber": "optional string (empty or PAN format AAAAA9999A)",
+        "kycVoterIdNumber": "optional string (empty or 6..20 uppercase alphanumeric)",
+        "kycVerificationMethod": "optional enum('', Manual ID, DigiLocker, Aadhaar eSign, DigiLocker + Aadhaar eSign)",
+        "kycDigiLockerRef": "optional string (0..100)",
+        "kycAadhaarEsignRef": "optional string (0..100)",
+        "kycFullAddress": "optional string (0..200)",
+        "kycPrimarySkill": "optional string (0..100)",
+        "kycArea": "optional string (Tarapur area)",
+        "kycDocAttached": "optional boolean",
+        "panDocUploaded": "optional boolean",
+        "aadhaarDocUploaded": "optional boolean",
+        "voterIdDocUploaded": "optional boolean",
+        "digiLockerStatus": "optional enum(NOT_STARTED, INITIATED, SUBMITTED, VERIFIED)",
+        "aadhaarEsignStatus": "optional enum(NOT_STARTED, INITIATED, SUBMITTED, VERIFIED)",
+        "createdAt": "server timestamp",
+        "updatedAt": "server timestamp"
+      }
+    },
+    "tasks": {
+      "path": "/tasks/{taskId}",
+      "access": "Public/Guest read for status=='approved'; Owner read/manage own; Create strictly status=='pending' (blocked users denied); Admin full read/approve/delete",
+      "fields": {
+        "userId": "string (uid)",
+        "posterName": "string (1..80)",
+        "title": "string (3..100)",
+        "description": "string (5..500)",
+        "category": "enum(Quick Help, Pickup & Delivery, Repair & Tech, Urgent Blood Needed)",
+        "budgetInr": "int (0 for Urgent Blood Needed; 50..100000 otherwise)",
+        "bloodGroup": "optional enum('', A+, A-, B+, B-, O+, O-, AB+, AB-)",
+        "hospitalName": "optional string (0..120)",
+        "whatsappNumber": "string (10..15 digits)",
+        "endDate": "string (4..30)",
+        "area": "string (Tarapur 17 Wards + Rural)",
+        "status": "enum(pending, approved, completed)",
+        "createdAt": "server timestamp",
+        "updatedAt": "server timestamp"
+      }
+    },
+    "helper_applications": {
+      "path": "/helper_applications/{applicationId}",
+      "access": "Helper owner read/create/complete/delete (blocked users denied); Task Poster read for posterUserId==uid (masked KYC summary only); Admin full read/delete",
+      "fields": {
+        "userId": "string (helper uid)",
+        "helperName": "string (1..80)",
+        "taskId": "string",
+        "taskTitle": "string",
+        "taskCategory": "enum(Quick Help, Pickup & Delivery, Repair & Tech, Urgent Blood Needed)",
+        "taskArea": "string (Tarapur area)",
+        "budgetInr": "int (0 for Urgent Blood Needed; 50..100000 otherwise)",
+        "posterUserId": "optional string (task poster uid, 0..128)",
+        "posterName": "string",
+        "posterWhatsapp": "string",
+        "helperMessage": "string (3..400)",
+        "helperPhone": "string (10..15 digits)",
+        "helperKycStatus": "optional enum(UNVERIFIED, SUBMITTED, VERIFIED)",
+        "helperArea": "optional string (0..160)",
+        "helperKycSummary": "optional string (0..240, privacy-safe masked ID summary)",
+        "helperVerificationMethod": "optional enum('', Manual ID, DigiLocker, Aadhaar eSign, DigiLocker + Aadhaar eSign)",
+        "helperDigiLockerStatus": "optional enum(NOT_STARTED, INITIATED, SUBMITTED, VERIFIED)",
+        "helperAadhaarEsignStatus": "optional enum(NOT_STARTED, INITIATED, SUBMITTED, VERIFIED)",
+        "helperSkill": "optional string (0..100)",
+        "status": "enum(APPLIED, COMPLETED)",
+        "createdAt": "server timestamp",
+        "updatedAt": "server timestamp"
+      }
+    },
+    "complaints": {
+      "path": "/complaints/{complaintId}",
+      "access": "Owner read/create/update/delete; Admin full read/manage/delete",
+      "fields": {
+        "userId": "string (uid)",
+        "citizenName": "string (0..80)",
+        "citizenMobile": "string (0..18)",
+        "title": "string (3..140)",
+        "department": "string (2..100)",
+        "area": "string (2..160)",
+        "details": "string (5..2500)",
+        "officerEmail": "optional string",
+        "portalUrl": "optional string",
+        "status": "enum(DRAFT, SUBMITTED, RESOLVED)",
+        "createdAt": "server timestamp",
+        "updatedAt": "server timestamp"
+      }
+    },
+    "app_settings": {
+      "path": "/app_settings/support_upi",
+      "access": "Public read for support_upi; strict Admin-only write",
+      "fields": {
+        "enabled": "boolean",
+        "deepLinkUpiId": "string",
+        "copyUpiId": "string",
+        "receiverName": "string",
+        "customQrBase64": "string (0..350000)",
+        "updatedAt": "server timestamp"
+      }
+    }
+  }
+}
