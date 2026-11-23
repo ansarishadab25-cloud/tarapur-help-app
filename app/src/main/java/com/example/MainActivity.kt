@@ -68,7 +68,6 @@ import com.example.ui.theme.LocalTarapurColors
 import com.example.ui.theme.TarapurTheme
 import com.example.util.ExternalIntentHelper
 import com.example.util.NetworkStatusMonitor
-import com.example.util.configureAppCheck
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -87,8 +86,6 @@ private sealed interface PendingAuthAction {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Configure Firebase App Check with launch intent before any UI, ViewModels, or Firebase calls
-        configureAppCheck(this, intent)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
@@ -109,6 +106,7 @@ fun AppRoot() {
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     var showAdminDashboard by remember { mutableStateOf(false) }
     var pendingResumeAction by remember { mutableStateOf<PendingAuthAction?>(null) }
+    var activeTab by remember { mutableStateOf(MainTab.HOME) }
 
     val offlineGuideViewModel: OfflineGuideViewModel = viewModel(
         factory = viewModelFactory {
@@ -166,6 +164,8 @@ fun AppRoot() {
             key(sessionKey) {
                 TarapurMainShell(
                     currentUser = user,
+                    initialTab = activeTab,
+                    onTabChanged = { activeTab = it },
                     isDarkMode = isDarkMode,
                     pendingResumeAction = pendingResumeAction,
                     onClearPendingResumeAction = { pendingResumeAction = null },
@@ -191,6 +191,8 @@ fun AppRoot() {
 @Composable
 private fun TarapurMainShell(
     currentUser: FirebaseUser?,
+    initialTab: MainTab,
+    onTabChanged: (MainTab) -> Unit,
     isDarkMode: Boolean,
     pendingResumeAction: PendingAuthAction?,
     onClearPendingResumeAction: () -> Unit,
@@ -230,6 +232,14 @@ private fun TarapurMainShell(
     )
 
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) {
+        if (initialTab != MainTab.HOME && viewModel.selectedTab.value != initialTab) {
+            viewModel.selectTab(initialTab)
+        }
+    }
+    LaunchedEffect(selectedTab) {
+        onTabChanged(selectedTab)
+    }
     val myTasksSubTab by viewModel.myTasksSubTab.collectAsStateWithLifecycle()
     val sarkariSubTab by viewModel.sarkariSubTab.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -310,6 +320,7 @@ private fun TarapurMainShell(
 
     fun openLoginFor(action: PendingAuthAction, subtitle: String?, adminOnly: Boolean = false) {
         pendingAuthAction = action
+        onScheduleResumeAction(action)
         loginModalSubtitle = subtitle
         loginModalAdminOnly = adminOnly
         showLoginModal = true
@@ -354,6 +365,7 @@ private fun TarapurMainShell(
             onDismiss = {
                 showLoginModal = false
                 pendingAuthAction = null
+                onClearPendingResumeAction()
             },
             onAuthSuccess = { signedInUser ->
                 val action = pendingAuthAction
@@ -361,6 +373,7 @@ private fun TarapurMainShell(
                 pendingAuthAction = null
                 if (action != null) {
                     if (action is PendingAuthAction.OpenAdmin && isAdminUser(signedInUser ?: Firebase.auth.currentUser)) {
+                        onClearPendingResumeAction()
                         onAuthStateRefresh(signedInUser)
                         onOpenAdminDashboard()
                     } else {

@@ -1,15 +1,8 @@
 package com.example.data
 
 import android.util.Log
-import com.google.firebase.Firebase
-import com.google.firebase.ai.ai
-import com.google.firebase.ai.type.Schema
-import com.google.firebase.ai.type.content
-import com.google.firebase.ai.type.generationConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.withTimeout
-import org.json.JSONObject
 
 data class TarapurDepartmentRoute(
     val id: String,
@@ -56,7 +49,6 @@ class TarapurAiAssistantService {
 
     companion object {
         private const val TAG = "TarapurAiAssistant"
-        private const val MODEL_NAME = "gemini-3.8-flash"
         private const val AI_TIMEOUT_MS = 60_000L
 
         val DEPARTMENTS: List<TarapurDepartmentRoute> = listOf(
@@ -265,48 +257,6 @@ class TarapurAiAssistantService {
         }
     }
 
-    private val responseSchema = Schema.obj(
-        properties = mapOf(
-            "departmentId" to Schema.enumeration(
-                values = DEPARTMENTS.map { it.id },
-                description = "Exact ID of the single best matching Tarapur/Munger department from the 14 verified departments"
-            ),
-            "shortHindiAnswer" to Schema.string(
-                description = "Crisp, practical 2 to 3 line answer in simple Hindi/Hinglish telling the citizen exactly what to do next, which Tarapur office/portal/helpline handles it, and key documents if relevant"
-            ),
-            "emailSubject" to Schema.string(
-                description = "Concise formal Hindi email subject line for the complaint/application (empty string only if urgent_blood_help)"
-            ),
-            "hindiApplication" to Schema.string(
-                description = "Complete, polite, ready-to-send formal Hindi government application in Devanagari script addressed to the matched officer with सेवा में, दिनांक, विषय, महाशय, clear problem body, and closing with भवदीय/भवदीया, Name, Ward, Mobile, तारापुर, मुंगेर (813221). Empty string only if urgent_blood_help."
-            )
-        )
-    )
-
-    private val model by lazy {
-        Firebase.ai.generativeModel(
-            modelName = MODEL_NAME,
-            generationConfig = generationConfig {
-                temperature = 0.25f
-                responseMimeType = "application/json"
-                responseSchema = this@TarapurAiAssistantService.responseSchema
-            },
-            systemInstruction = content {
-                text(
-                    """
-                    You are "AI तारापुर सहायक", a helpful, accurate Citizen Guide & Complaint Assistant for Tarapur, Munger, Bihar (PIN 813221).
-                    Citizens speak or type in Hindi, Hinglish, or English about any civic, government, hospital, school, electricity (SBPDCL), ration (ePDS), farmer (DBT), land (CO/DCLR/Bihar Bhumi), RTPS certificate, affidavit/notary, RTI, police, or urgent blood need.
-                    Your task:
-                    1. Pick the exact best matching departmentId from the 14 verified options.
-                    2. Write a crisp 2-3 line shortHindiAnswer in simple, warm, easy-to-understand Hindi/Hinglish (practical steps, no jargon, accurate Tarapur facts).
-                    3. Unless departmentId is urgent_blood_help, also draft a clean formal emailSubject and a complete ready-to-send Devanagari Hindi government application addressed to that department's verified Tarapur/Munger officer.
-                    Never invent fake phone numbers, fake websites, or fake case IDs.
-                    """.trimIndent()
-                )
-            }
-        )
-    }
-
     suspend fun askAssistant(
         query: String,
         applicantName: String,
@@ -326,8 +276,13 @@ class TarapurAiAssistantService {
         val catalog = DEPARTMENTS.joinToString("\n") { dept ->
             "- departmentId=\"${dept.id}\" | ${dept.displayTitleHindi} | Helpline: ${dept.helplineNumber} | Officer: ${dept.officerDesignationHindi ?: "Voluntary Community Help"} (${dept.officerEmail ?: "None"}) | Covers: ${dept.routingDescription}"
         }
+        val allowedDeptIds = DEPARTMENTS.joinToString(", ") { "\"${it.id}\"" }
 
         val prompt = """
+            You are "AI तारापुर सहायक", a helpful, accurate Citizen Guide & Complaint Assistant for Tarapur, Munger, Bihar (PIN 813221).
+            Citizens speak or type in Hindi, Hinglish, or English about any civic, government, hospital, school, electricity (SBPDCL), ration (ePDS), farmer (DBT), land (CO/DCLR/Bihar Bhumi), RTPS certificate, affidavit/notary, RTI, police, or urgent blood need.
+            Never invent fake phone numbers, fake websites, or fake case IDs.
+
             Citizen Question / Problem:
             - Query: $cleanedQuery
             - Citizen Name: $safeName
@@ -335,7 +290,7 @@ class TarapurAiAssistantService {
             - Ward / Village: $safeWard
             - Today's Date: $today
 
-            Verified 14 Tarapur / Munger Departments (pick exact departmentId):
+            Verified 14 Tarapur / Munger Departments (pick ONE exact departmentId from [$allowedDeptIds]):
             $catalog
 
             Additional Verified Local Knowledge:
@@ -347,19 +302,21 @@ class TarapurAiAssistantService {
             - Urgent Blood Help: Citizens can post a ₹0 Free Voluntary Blood Donor Request in Local Help with Blood Group & Hospital Name.
             - Grievance Escalation Rule: Route all Tarapur & Bihar local/state matters strictly to Bihar grievance portals (lokshikayat.bihar.gov.in / 1800-345-6284, sahyog.bihar.gov.in / 1100, biharbhumi.bihar.gov.in) and official Tarapur officer phone numbers & emails. Recommend CPGRAMS (pgportal.gov.in) ONLY for major/central-level grievances (Central Ministries, Bank, Post Office, Railway, Telecom).
 
-            Return strict JSON matching the schema. Keep shortHindiAnswer strictly 2-3 clear lines.
+            Return ONLY a single valid JSON object (no markdown fences, no extra text) with these 4 string keys:
+            {
+              "departmentId": "one of [$allowedDeptIds]",
+              "shortHindiAnswer": "Crisp 2-3 line answer in simple, warm Hindi/Hinglish with exact next steps, office/portal/helpline, and key documents if relevant",
+              "emailSubject": "Concise formal Hindi email subject line (empty string only if urgent_blood_help)",
+              "hindiApplication": "Complete, polite Devanagari Hindi government application with सेवा में, दिनांक: $today, विषय, महाशय, clear body, and closing with भवदीय/भवदीया, नाम: $safeName, वार्ड/ग्राम: $safeWard, मोबाइल: $safeMobile, तारापुर, मुंगेर (813221). Empty string only if urgent_blood_help."
+            }
         """.trimIndent()
 
         return try {
-            val response = withTimeout(AI_TIMEOUT_MS) {
-                model.generateContent(prompt)
-            }
-            val rawText = response.text?.trim().orEmpty()
-            if (rawText.isBlank()) {
-                return Result.failure(IllegalStateException("AI सहायक से जवाब नहीं मिला। कृपया दोबारा कोशिश करें।"))
-            }
-
-            val json = JSONObject(rawText)
+            val rawText = GeminiRestClient.generateJsonText(
+                prompt = prompt,
+                temperature = 0.25
+            )
+            val json = GeminiRestClient.parseJsonObject(rawText)
             val departmentId = json.optString("departmentId", "pgro_sdm_dm")
             val department = findDepartment(departmentId)
             val shortAnswer = json.optString("shortHindiAnswer", "").trim()
@@ -378,17 +335,12 @@ class TarapurAiAssistantService {
             )
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "AI Tarapur Sahayak timed out", e)
-            Result.failure(Exception("AI जवाब में ज्यादा समय लग गया। इंटरनेट चेक करके दोबारा प्रयास करें।"))
+            Result.failure(Exception("AI जवाब में ज्यादा समय लग गया (60 sec timeout)। इंटरनेट चेक करके दोबारा प्रयास करें।"))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "AI Tarapur Sahayak failed", e)
-            Result.failure(
-                Exception(
-                    e.localizedMessage?.takeIf { it.isNotBlank() }
-                        ?: "AI सहायक अभी जवाब नहीं दे सका। कृपया दोबारा कोशिश करें।"
-                )
-            )
+            Result.failure(Exception(formatAiErrorInHindi(e)))
         }
     }
 }

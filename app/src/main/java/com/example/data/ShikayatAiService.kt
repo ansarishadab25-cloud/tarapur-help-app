@@ -1,15 +1,8 @@
 package com.example.data
 
 import android.util.Log
-import com.google.firebase.Firebase
-import com.google.firebase.ai.ai
-import com.google.firebase.ai.type.Schema
-import com.google.firebase.ai.type.content
-import com.google.firebase.ai.type.generationConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.withTimeout
-import org.json.JSONObject
 
 data class VerifiedShikayatOfficer(
     val id: String,
@@ -33,7 +26,6 @@ class ShikayatAiService {
 
     companion object {
         private const val TAG = "ShikayatAiService"
-        private const val MODEL_NAME = "gemini-3.8-flash"
         private const val AI_TIMEOUT_MS = 60_000L
 
         val VERIFIED_OFFICERS: List<VerifiedShikayatOfficer> = listOf(
@@ -134,47 +126,6 @@ class ShikayatAiService {
         }
     }
 
-    private val responseSchema = Schema.obj(
-        properties = mapOf(
-            "officerId" to Schema.enumeration(
-                values = VERIFIED_OFFICERS.map { it.id },
-                description = "Exact ID of the best matching verified Tarapur/Munger officer for this complaint"
-            ),
-            "officerReason" to Schema.string(
-                description = "Short 1-line explanation in simple Hindi/Hinglish (max 90 chars) explaining why this officer was selected"
-            ),
-            "emailSubject" to Schema.string(
-                description = "Crisp, clear formal email subject line in Hindi (or Hindi/English) summarizing the complaint and ward/location"
-            ),
-            "hindiApplication" to Schema.string(
-                description = "Complete, polite, ready-to-send formal Hindi government application in Devanagari script with सेवा में, officer title & address, दिनांक, विषय, महाशय, clear respectful body describing the citizen's issue, request for prompt action, and closing with भवदीय / भवदीया, Name, Ward/Village, Mobile, and स्थान: तारापुर, मुंगेर, बिहार (813221)"
-            )
-        )
-    )
-
-    private val model by lazy {
-        Firebase.ai.generativeModel(
-            modelName = MODEL_NAME,
-            generationConfig = generationConfig {
-                temperature = 0.25f
-                responseMimeType = "application/json"
-                responseSchema = this@ShikayatAiService.responseSchema
-            },
-            systemInstruction = content {
-                text(
-                    """
-                    You are a helpful Bihar Government Citizen Application Assistant for Tarapur, Munger, Bihar (PIN 813221).
-                    Your job is to understand a citizen's spoken or typed problem (in Hindi, Hinglish, Bhojpuri/Angika-tinted Hindi, or English) and:
-                    1. Pick the single most appropriate verified officer from the provided list ONLY.
-                    2. Write a crisp Email Subject line.
-                    3. Draft a respectful, accurate, ready-to-send formal Hindi government application in clean Devanagari script ("सेवा में, ... दिनांक: ... विषय: ... महाशय, ... भवदीय / भवदीया, ...").
-                    Do not invent false facts, case numbers, or dates not provided by the user. Keep placeholders clean if any personal field is blank.
-                    """.trimIndent()
-                )
-            }
-        )
-    }
-
     suspend fun generateSmartShikayat(
         problemText: String,
         applicantName: String,
@@ -195,8 +146,12 @@ class ShikayatAiService {
         val officerCatalogText = VERIFIED_OFFICERS.joinToString("\n") { officer ->
             "- officerId=\"${officer.id}\" | ${officer.departmentName} (${officer.email}) | Hindi Address: ${officer.hindiDesignation}, ${officer.hindiAddress} | Handles: ${officer.jurisdictionSummary}"
         }
+        val allowedOfficerIds = VERIFIED_OFFICERS.joinToString(", ") { "\"${it.id}\"" }
 
         val prompt = """
+            You are a helpful Bihar Government Citizen Application Assistant for Tarapur, Munger, Bihar (PIN 813221).
+            Understand the citizen's spoken or typed problem (in Hindi, Hinglish, Bhojpuri/Angika-tinted Hindi, or English) and return ONLY a single valid JSON object (no markdown fences, no extra text).
+
             Citizen Complaint Details:
             - Problem (spoken/typed): $cleanedProblem
             - Applicant Name: $safeName
@@ -205,26 +160,30 @@ class ShikayatAiService {
             - Today's Date: $today
             - Current Selected Office Context (override if problem clearly belongs to another officer): $currentDepartmentHint
 
-            Verified Tarapur / Munger Officer List (choose exact officerId):
+            Verified Tarapur / Munger Officer List (choose ONE exact officerId from [$allowedOfficerIds]):
             $officerCatalogText
 
             Instructions:
             1. Detect the best matching officerId strictly from the verified list above based on the citizen's actual problem.
-            2. Provide officerReason in 1 short Hinglish/Hindi sentence explaining why this officer is right.
+            2. Provide officerReason in 1 short Hinglish/Hindi sentence (max 90 chars) explaining why this officer is right.
             3. Provide a clear, concise emailSubject (Hindi or Hindi + short English key term).
-            4. Write a complete, formal, polite Hindi government application (Devanagari) addressed to that exact chosen officer's Hindi designation and address, including दिनांक: $today, विषय, महाशय, clear problem paragraph faithfully reflecting the citizen's words in formal Hindi, respectful appeal for quick resolution, and closing with भवदीय / भवदीया, नाम: $safeName, वार्ड/ग्राम: $safeWard, मोबाइल नं.: $safeMobile, स्थान: तारापुर, मुंगेर, बिहार (813221).
+            4. Write a complete, formal, polite Hindi government application in clean Devanagari script addressed to that exact chosen officer's Hindi designation and address, including सेवा में, दिनांक: $today, विषय, महाशय, clear problem paragraph faithfully reflecting the citizen's words in formal Hindi, respectful appeal for quick resolution, and closing with भवदीय / भवदीया, नाम: $safeName, वार्ड/ग्राम: $safeWard, मोबाइल नं.: $safeMobile, स्थान: तारापुर, मुंगेर, बिहार (813221). Do not invent false facts, case numbers, or dates not provided by the user.
+
+            Respond strictly with JSON having these 4 string keys:
+            {
+              "officerId": "one of [$allowedOfficerIds]",
+              "officerReason": "short 1-line explanation",
+              "emailSubject": "formal subject line",
+              "hindiApplication": "complete Devanagari Hindi application text with \n line breaks"
+            }
         """.trimIndent()
 
         return try {
-            val response = withTimeout(AI_TIMEOUT_MS) {
-                model.generateContent(prompt)
-            }
-            val rawText = response.text?.trim().orEmpty()
-            if (rawText.isBlank()) {
-                return Result.failure(IllegalStateException("AI se response nahi mila. Kripya dobara koshish karein."))
-            }
-
-            val json = JSONObject(rawText)
+            val rawText = GeminiRestClient.generateJsonText(
+                prompt = prompt,
+                temperature = 0.25
+            )
+            val json = GeminiRestClient.parseJsonObject(rawText)
             val officerId = json.optString("officerId", "")
             val officer = findOfficerById(officerId)
                 ?: VERIFIED_OFFICERS.first()
@@ -248,17 +207,12 @@ class ShikayatAiService {
             )
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "Gemini AI request timed out after ${AI_TIMEOUT_MS}ms", e)
-            Result.failure(Exception("AI response me jyada samay lag gaya. Internet check karke dobara try karein."))
+            Result.failure(Exception("AI response me jyada samay lag gaya (60 sec timeout). Internet check karke dubara try karein."))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Gemini AI smart shikayat generation failed", e)
-            Result.failure(
-                Exception(
-                    e.localizedMessage?.takeIf { it.isNotBlank() }
-                        ?: "AI se application banane me samasya aayi. Kripya dobara try karein."
-                )
-            )
+            Result.failure(Exception(formatAiErrorInHindi(e)))
         }
     }
 }

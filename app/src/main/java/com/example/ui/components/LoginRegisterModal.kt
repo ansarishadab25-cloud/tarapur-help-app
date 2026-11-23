@@ -46,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -107,6 +108,13 @@ fun LoginRegisterModal(
     var registerEmail by remember { mutableStateOf("") }
     var registerPassword by remember { mutableStateOf("") }
     var showRegisterPassword by remember { mutableStateOf(false) }
+    val modalScrollState = rememberScrollState()
+
+    LaunchedEffect(errorMessage, infoMessage) {
+        if (errorMessage != null || infoMessage != null) {
+            modalScrollState.animateScrollTo(0)
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = { if (!isLoading) onDismiss() },
@@ -119,7 +127,7 @@ fun LoginRegisterModal(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .imePadding()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(modalScrollState)
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
             // Header

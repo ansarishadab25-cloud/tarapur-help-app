@@ -111,6 +111,9 @@ fun TarapurEssentialsTabContent(
             }
         }
 
+        // Searchable Sarkari Seva Directory (Contact Info, Application Requirements & Official Form Links)
+        SarkariServiceDirectorySection(onOpenShikayat = onOpenShikayat)
+
         // 2. तारापुर अनुमंडल अस्पताल व स्वास्थ्य सेवा (Sub-Divisional Hospital, Tarapur)
         val hospitalOfficer = TarapurEssentialsData.HOSPITAL_OFFICERS[selectedHospitalOfficerIdx]
         EssentialsSectionCard(

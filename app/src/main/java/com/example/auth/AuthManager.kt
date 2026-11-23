@@ -9,6 +9,8 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.example.data.TarapurConstants
 import com.example.data.TarapurRepository
@@ -23,10 +25,13 @@ import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import com.google.firebase.auth.userProfileChangeRequest
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+
+private const val TAG = "AuthManager"
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -37,6 +42,36 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 fun isAdminUser(user: FirebaseUser?): Boolean {
     val email = user?.email?.trim() ?: return false
     return email.equals(TarapurConstants.ADMIN_EMAIL, ignoreCase = true)
+}
+
+/**
+ * Safely resolves `default_web_client_id` from resources and rejects missing or placeholder values
+ * common in standalone / sideloaded builds without matching Firebase SHA-1 OAuth clients.
+ */
+private fun resolveValidWebClientId(context: Context): String? {
+    return try {
+        val resId = context.resources.getIdentifier(
+            "default_web_client_id",
+            "string",
+            context.packageName
+        )
+        val raw = if (resId != 0) {
+            context.getString(resId)
+        } else {
+            context.getString(R.string.default_web_client_id)
+        }
+        val clientId = raw.trim()
+        val isPlaceholder = clientId.isBlank() ||
+            clientId.equals("default_web_client_id", ignoreCase = true) ||
+            clientId.contains("placeholder", ignoreCase = true) ||
+            clientId.contains("your_", ignoreCase = true) ||
+            clientId.contains("example", ignoreCase = true) ||
+            clientId.startsWith("TODO", ignoreCase = true) ||
+            !clientId.endsWith(".apps.googleusercontent.com")
+        if (isPlaceholder) null else clientId
+    } catch (_: Exception) {
+        null
+    }
 }
 
 fun mapFirebaseAuthError(error: Throwable): String {
@@ -54,6 +89,8 @@ fun mapFirebaseAuthError(error: Throwable): String {
             "Email ya Password galat hai. Kripya dubara check karein."
         "ERROR_USER_NOT_FOUND" ->
             "Is email se koi account nahi mila. Naya Account banayein."
+        "ERROR_NETWORK_REQUEST_FAILED" ->
+            "Internet connection nahi hai. Network check karke dubara try karein."
         "ERROR_TOO_MANY_REQUESTS" ->
             "Bahut zyada koshishein ho gayi hain. Thodi der baad try karein."
         else -> error.localizedMessage ?: "Authentication fail ho gayi. Kripya dubara try karein."
@@ -71,9 +108,8 @@ fun attemptAutoSignIn(
         onAuthSuccess()
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    val clientId = resolveValidWebClientId(context)
+    if (clientId == null) {
         onUnauthenticated()
         return
     }
@@ -113,15 +149,17 @@ fun onGoogleSignInClicked(
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {}
 ) {
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
-        onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
+    val clientId = resolveValidWebClientId(context)
+    if (clientId == null) {
+        Log.w(TAG, "Google Sign-In aborted: default_web_client_id is missing or a placeholder.")
+        onAuthError(
+            "Google Sign-In ke liye valid Web Client ID / SHA-1 zaroori hai — kripya upar 'Naya Account' se Email & Password banakar login karein."
+        )
         return
     }
     val activity = context.findActivity()
     if (activity == null) {
-        onAuthError("Unable to start sign-in from current context")
+        onAuthError("Google Sign-In start nahi ho saka (invalid activity context). Kripya Email & Password se login karein.")
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
@@ -133,19 +171,44 @@ fun onGoogleSignInClicked(
             val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                val authResult = Firebase.auth
-                    .signInWithCredential(GoogleAuthProvider.getCredential(token, null))
-                    .await()
-                onAuthSuccess(authResult.user ?: Firebase.auth.currentUser)
+                val user = withContext(NonCancellable) {
+                    val authResult = Firebase.auth
+                        .signInWithCredential(GoogleAuthProvider.getCredential(token, null))
+                        .await()
+                    authResult.user ?: Firebase.auth.currentUser
+                }
+                withContext(NonCancellable + Dispatchers.Main.immediate) {
+                    onAuthSuccess(user)
+                }
             } else {
-                onAuthError("Unexpected credential type received")
+                onAuthError(
+                    "Google Sign-In credential invalid mila — kripya upar 'Naya Account' se Email & Password banakar login karein."
+                )
             }
         } catch (e: GetCredentialCancellationException) {
-            Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+            // In sideloaded APKs missing a registered SHA-1 fingerprint, Credential Manager throws
+            // GetCredentialCancellationException instead of a distinct developer error.
+            Log.w(TAG, "Google Sign-In cancelled or SHA-1 mismatch: ${e.message}", e)
             onAuthCancelled()
+            onAuthError(
+                "Google Sign-In ke liye SHA-1 zaroori hai (ya sign-in cancel hua) — kripya upar 'Naya Account' se Email & Password banakar login karein."
+            )
+        } catch (e: NoCredentialException) {
+            Log.w(TAG, "No Google credential available (or SHA-1/Web Client ID mismatch): ${e.message}", e)
+            onAuthError(
+                "Google account ya SHA-1 verify nahi ho paya — kripya upar 'Naya Account' se Email & Password banakar login karein."
+            )
+        } catch (e: GetCredentialException) {
+            Log.e(TAG, "Google Credential Manager failed: ${e.type} - ${e.message}", e)
+            onAuthError(
+                "Google Sign-In fail hua (${e.localizedMessage ?: e.type}) — Google Sign-In ke liye SHA-1 zaroori hai, kripya upar 'Naya Account' se Email & Password banakar login karein."
+            )
         } catch (e: Exception) {
-            Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Google Sign-In fail ho gaya. Dubara try karein.")
+            Log.e(TAG, "Google Sign-In failed", e)
+            val detail = mapFirebaseAuthError(e)
+            onAuthError(
+                "Google Sign-In error: $detail — agar sideloaded APK use kar rahe hain to upar 'Naya Account' se Email & Password se login karein."
+            )
         }
     }
 }
@@ -168,10 +231,15 @@ fun signInWithEmailPassword(
     }
     scope.launch {
         try {
-            val result = Firebase.auth.signInWithEmailAndPassword(cleanEmail, password).await()
-            onAuthSuccess(result.user ?: Firebase.auth.currentUser)
+            val user = withContext(NonCancellable) {
+                val result = Firebase.auth.signInWithEmailAndPassword(cleanEmail, password).await()
+                result.user ?: Firebase.auth.currentUser
+            }
+            withContext(NonCancellable + Dispatchers.Main.immediate) {
+                onAuthSuccess(user)
+            }
         } catch (e: Exception) {
-            Log.e("Auth", "Email sign-in failed", e)
+            Log.e(TAG, "Email sign-in failed", e)
             onAuthError(mapFirebaseAuthError(e))
         }
     }
@@ -209,33 +277,45 @@ fun registerWithEmailPassword(
             return
         }
     }
+    val appContext = context.applicationContext ?: context
     scope.launch {
         try {
-            val authResult = Firebase.auth
-                .createUserWithEmailAndPassword(cleanEmail, password)
-                .await()
-            val user = authResult.user ?: Firebase.auth.currentUser
-            if (user != null) {
-                try {
-                    user.updateProfile(
-                        userProfileChangeRequest { displayName = cleanName }
-                    ).await()
-                } catch (profileErr: Exception) {
-                    Log.w("Auth", "Failed updating Auth displayName: ${profileErr.message}")
+            // Run account creation + profile sync inside NonCancellable so AuthStateListener
+            // recomposition cannot cancel profile creation or onAuthSuccess mid-flight.
+            val user = withContext(NonCancellable) {
+                val authResult = Firebase.auth
+                    .createUserWithEmailAndPassword(cleanEmail, password)
+                    .await()
+                val createdUser = authResult.user ?: Firebase.auth.currentUser
+                if (createdUser != null) {
+                    try {
+                        createdUser.updateProfile(
+                            userProfileChangeRequest { displayName = cleanName }
+                        ).await()
+                    } catch (profileErr: Exception) {
+                        Log.w(TAG, "Failed updating Auth displayName: ${profileErr.message}")
+                    }
+                    try {
+                        val repo = TarapurRepository(appContext)
+                        repo.ensureUserProfileExists(
+                            userId = createdUser.uid,
+                            displayName = cleanName,
+                            email = cleanEmail,
+                            preferredArea = wardArea,
+                            whatsappNumber = cleanDigits,
+                            forceUpdateBasics = true
+                        )
+                    } catch (repoErr: Exception) {
+                        Log.w(TAG, "Deferred Firestore profile sync after registration: ${repoErr.message}")
+                    }
                 }
-                val repo = TarapurRepository(context)
-                repo.ensureUserProfileExists(
-                    userId = user.uid,
-                    displayName = cleanName,
-                    email = cleanEmail,
-                    preferredArea = wardArea,
-                    whatsappNumber = cleanDigits,
-                    forceUpdateBasics = true
-                )
+                createdUser
             }
-            onAuthSuccess(user)
+            withContext(NonCancellable + Dispatchers.Main.immediate) {
+                onAuthSuccess(user)
+            }
         } catch (e: Exception) {
-            Log.e("Auth", "Email registration failed", e)
+            Log.e(TAG, "Email registration failed", e)
             onAuthError(mapFirebaseAuthError(e))
         }
     }
@@ -257,7 +337,7 @@ fun sendPasswordReset(
             Firebase.auth.sendPasswordResetEmail(cleanEmail).await()
             onSuccess("Password reset link $cleanEmail par bhej diya gaya hai. Inbox/Spam check karein.")
         } catch (e: Exception) {
-            Log.e("Auth", "Password reset failed", e)
+            Log.e(TAG, "Password reset failed", e)
             onError(mapFirebaseAuthError(e))
         }
     }
@@ -273,7 +353,7 @@ fun signOut(
             try {
                 credentialManager.clearCredentialState(ClearCredentialStateRequest())
             } catch (e: Exception) {
-                Log.w("Auth", "Failed to clear credential state: ${e.message}")
+                Log.w(TAG, "Failed to clear credential state: ${e.message}")
             } finally {
                 Firebase.auth.signOut()
                 onSignOutComplete()
