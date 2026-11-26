@@ -43,6 +43,7 @@ import com.example.auth.isAdminUser
 import com.example.auth.signOut
 import com.example.data.AdminRepository
 import com.example.data.AppThemeMode
+import com.example.data.ForumConstants
 import com.example.data.HelpTask
 import com.example.data.LiveOfficialUpdatesCacheStore
 import com.example.data.TarapurConstants
@@ -73,6 +74,7 @@ import com.example.ui.components.TarapurServicesMapScreen
 import com.example.ui.components.TarapurSosSheet
 import com.example.ui.screens.AdminDashboardScreen
 import com.example.ui.screens.AiVoiceSettingsScreen
+import com.example.ui.screens.CommunityForumScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MyTasksScreen
 import com.example.ui.screens.ProfileScreen
@@ -92,6 +94,7 @@ import kotlinx.coroutines.launch
 private sealed interface PendingAuthAction {
     data class CreateTask(val category: String) : PendingAuthAction
     data class ApplyHelper(val task: HelpTask) : PendingAuthAction
+    data object OpenForum : PendingAuthAction
     data object OpenKyc : PendingAuthAction
     data object OpenAdmin : PendingAuthAction
     data object GeneralLogin : PendingAuthAction
@@ -326,10 +329,20 @@ private fun TarapurMainShell(
     val selectedHomeServiceCategory by viewModel.selectedHomeServiceCategory.collectAsStateWithLifecycle()
     val isRefreshingHome by viewModel.isRefreshingHome.collectAsStateWithLifecycle()
     val isRefreshingSarkari by viewModel.isRefreshingSarkari.collectAsStateWithLifecycle()
+    val isRefreshingForum by viewModel.isRefreshingForum.collectAsStateWithLifecycle()
+    val forumSearchQuery by viewModel.forumSearchQuery.collectAsStateWithLifecycle()
+    val forumCategoryFilter by viewModel.forumCategoryFilter.collectAsStateWithLifecycle()
+    val forumScopeFilter by viewModel.forumScopeFilter.collectAsStateWithLifecycle()
     val isSubmitting by viewModel.isSubmitting.collectAsStateWithLifecycle()
 
     val userProfileState by viewModel.userProfileState.collectAsStateWithLifecycle()
     val opportunitiesState by viewModel.filteredOpportunities.collectAsStateWithLifecycle()
+    val forumPostsState by viewModel.filteredForumPostsState.collectAsStateWithLifecycle()
+    val forumRepliesByPostId by viewModel.forumRepliesByPostId.collectAsStateWithLifecycle()
+    val availableForumVolunteers by viewModel.availableForumVolunteers.collectAsStateWithLifecycle()
+    val activeChatReply by viewModel.activeChatReply.collectAsStateWithLifecycle()
+    val activeChatMessagesState by viewModel.activeChatMessagesState.collectAsStateWithLifecycle()
+    val isSendingChatMessage by viewModel.isSendingChatMessage.collectAsStateWithLifecycle()
     val myPostedTasksState by viewModel.myPostedTasksState.collectAsStateWithLifecycle()
     val myApplicationsState by viewModel.myApplicationsState.collectAsStateWithLifecycle()
     val incomingTaskApplicationsState by viewModel.incomingTaskApplicationsState.collectAsStateWithLifecycle()
@@ -385,6 +398,9 @@ private fun TarapurMainShell(
                 is PendingAuthAction.ApplyHelper -> {
                     applyingTask = resume.task
                 }
+                is PendingAuthAction.OpenForum -> {
+                    viewModel.selectTab(MainTab.FORUM)
+                }
                 is PendingAuthAction.OpenKyc -> {
                     viewModel.selectTab(MainTab.PROFILE)
                     showKycModal = true
@@ -427,9 +443,10 @@ private fun TarapurMainShell(
     // Handle system Back cleanly across open modals, sub-pages, and main tab history
     val hasActiveModal = showAdminDeniedDialog || showLoginModal || showCreateWizard ||
         applyingTask != null || showKycModal || showSupportModal || showSosSheet ||
-        showQrScannerSheet || activeMapCategory != null || showLiveVoiceSheet
+        showQrScannerSheet || activeMapCategory != null || showLiveVoiceSheet || activeChatReply != null
     BackHandler(enabled = hasActiveModal || canNavigateBack) {
         when {
+            activeChatReply != null -> viewModel.closeForumPrivateChat()
             showAdminDeniedDialog -> showAdminDeniedDialog = false
             showLoginModal -> {
                 showLoginModal = false
@@ -751,6 +768,57 @@ private fun TarapurMainShell(
                             onOpenOfflineGuide = viewModel::openOfflineGuide,
                             showSupportFooter = supportUpiSettings.enabled,
                             onOpenSupportModal = { showSupportModal = true },
+                            bottomContentPadding = contentBottomPadding
+                        )
+
+                        MainTab.FORUM -> CommunityForumScreen(
+                            isGuest = isGuest,
+                            currentUserId = currentUserId,
+                            userProfile = userProfile,
+                            authDisplayName = authDisplayName,
+                            forumPostsState = forumPostsState,
+                            repliesByPostId = forumRepliesByPostId,
+                            availableVolunteers = availableForumVolunteers,
+                            activeChatReply = activeChatReply,
+                            activeChatMessagesState = activeChatMessagesState,
+                            isSendingChatMessage = isSendingChatMessage,
+                            searchQuery = forumSearchQuery,
+                            selectedCategory = forumCategoryFilter,
+                            selectedScope = forumScopeFilter,
+                            isRefreshing = isRefreshingForum,
+                            isSubmitting = isSubmitting,
+                            onSearchQueryChange = viewModel::updateForumSearchQuery,
+                            onCategoryFilterChange = viewModel::updateForumCategoryFilter,
+                            onScopeFilterChange = viewModel::updateForumScopeFilter,
+                            onRefresh = { viewModel.refreshForumFeed(offlineGuideState.isOnline) },
+                            onNavigateBack = { viewModel.navigateBack() },
+                            onOpenLogin = {
+                                openLoginFor(
+                                    action = PendingAuthAction.OpenForum,
+                                    subtitle = "Private Community Help Forum me login karein — sabhi volunteer replies 100% private rehte hain"
+                                )
+                            },
+                            onSaveForumProfile = { displayName, availableVolunteer ->
+                                viewModel.updateForumProfile(
+                                    displayName = displayName,
+                                    availableVolunteer = availableVolunteer
+                                )
+                            },
+                            onCreatePost = viewModel::createForumPost,
+                            onUpdatePostStatus = { postId, status ->
+                                viewModel.updateForumPostStatus(postId, status)
+                            },
+                            onDeletePost = viewModel::deleteForumPost,
+                            onSendPrivateReply = viewModel::sendPrivateForumReply,
+                            onRespondToPrivateReply = { replyId, responseText, newStatus ->
+                                viewModel.respondToPrivateForumReply(replyId, responseText, newStatus)
+                            },
+                            onDeleteReply = viewModel::deleteForumReply,
+                            onOpenPrivateChat = viewModel::openForumPrivateChat,
+                            onClosePrivateChat = viewModel::closeForumPrivateChat,
+                            onSendChatMessage = { reply, text ->
+                                viewModel.sendForumChatMessage(reply, text)
+                            },
                             bottomContentPadding = contentBottomPadding
                         )
 

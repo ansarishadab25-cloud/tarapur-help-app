@@ -584,5 +584,369 @@ test("Bihar Notices: Guest/User reads active notices only; Admin CRUD/Pin succee
   await assertSucceeds(adminDb.collection("bihar_notices").doc("notice_hidden").delete());
 });
 
+// 9. Community Help Forum & Private Volunteer Replies: strict auth gating, zero-trust private reply isolation, terminal locks
+test("Community Help Forum: auth-gated posts, strictly private volunteer replies, terminal state & blocked guards", async () => {
+  const guestDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com" }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@example.com" }).firestore();
+  const charlieDb = testEnv.authenticatedContext("charlie_tarapur_789", { email: "charlie@example.com" }).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL }).firestore();
+  const created = new Date(Date.now() - 5000);
+
+  const validForumPost = {
+    userId: ALICE_UID,
+    authorName: "Alice Devi",
+    authorKycStatus: "VERIFIED",
+    title: "Need BP medicine delivery near Purani Bazaar",
+    description: "Elderly mother needs Telma 40mg delivered from Purani Bazaar pharmacy before 6 PM.",
+    category: "Medicine Delivery",
+    area: "Ward 06: Purani Bazaar Dhobi Tola (पुरानी बाजार धोबी टोला)",
+    urgent: true,
+    status: "OPEN",
+    visibility: "VERIFIED_RESIDENTS",
+    createdAt: created,
+    updatedAt: created,
+  };
+
+  // Guests CANNOT read or create forum posts or replies
+  await assertFails(guestDb.collection("forum_posts").where("visibility", "==", "VERIFIED_RESIDENTS").get());
+  await assertFails(guestDb.collection("forum_posts").doc("fp_guest").set(validForumPost));
+  await assertFails(guestDb.collection("forum_replies").get());
+
+  // Signed-in Alice cannot spoof userId or include ghost field
+  await assertFails(
+    aliceDb.collection("forum_posts").doc("fp_spoof").set({
+      ...validForumPost,
+      userId: BOB_UID,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("forum_posts").doc("fp_ghost").set({
+      ...validForumPost,
+      phoneLeak: "9876543210",
+    })
+  );
+
+  // Alice creates valid forum post
+  await assertSucceeds(aliceDb.collection("forum_posts").doc("fp_1").set(validForumPost));
+
+  // Signed-in Bob CAN list with visibility filter, CANNOT run unfiltered list
+  await assertSucceeds(bobDb.collection("forum_posts").where("visibility", "==", "VERIFIED_RESIDENTS").get());
+  await assertFails(bobDb.collection("forum_posts").get());
+
+  // Bob CANNOT edit or delete Alice's forum post
+  await assertFails(
+    bobDb.collection("forum_posts").doc("fp_1").update({
+      status: "RESOLVED",
+      updatedAt: new Date(Date.now() - 3000),
+    })
+  );
+  await assertFails(bobDb.collection("forum_posts").doc("fp_1").delete());
+
+  const validReply = {
+    postId: "fp_1",
+    postTitle: validForumPost.title,
+    postAuthorId: ALICE_UID,
+    volunteerId: BOB_UID,
+    volunteerName: "Bob Kumar",
+    volunteerArea: "Ward 06: Purani Bazaar Dhobi Tola (पुरानी बाजार धोबी टोला)",
+    volunteerKycStatus: "VERIFIED",
+    message: "Main Purani Bazaar me hi hoon, 20 min me dawai pahuncha sakta hoon.",
+    privateContactNote: "9876543210 (Purani Bazaar Chowk)",
+    authorResponse: "",
+    status: "PENDING",
+    createdAt: new Date(Date.now() - 3500),
+    updatedAt: new Date(Date.now() - 3500),
+  };
+
+  // Alice CANNOT volunteer-reply to her own post
+  await assertFails(
+    aliceDb.collection("forum_replies").doc("fr_self").set({
+      ...validReply,
+      volunteerId: ALICE_UID,
+    })
+  );
+
+  // Bob CANNOT spoof postAuthorId or reference non-existent post
+  await assertFails(
+    bobDb.collection("forum_replies").doc("fr_bad_author").set({
+      ...validReply,
+      postAuthorId: "charlie_tarapur_789",
+    })
+  );
+  await assertFails(
+    bobDb.collection("forum_replies").doc("fr_orphan").set({
+      ...validReply,
+      postId: "non_existent_post",
+    })
+  );
+
+  // Bob sends a private volunteer reply to Alice's post
+  await assertSucceeds(bobDb.collection("forum_replies").doc("fr_1").set(validReply));
+
+  // PRIVACY ISOLATION: Alice (post author) & Bob (volunteer) can read/list their scoped queries; Charlie (3rd party) is DENIED
+  await assertSucceeds(aliceDb.collection("forum_replies").doc("fr_1").get());
+  await assertSucceeds(aliceDb.collection("forum_replies").where("postAuthorId", "==", ALICE_UID).get());
+  await assertSucceeds(bobDb.collection("forum_replies").doc("fr_1").get());
+  await assertSucceeds(bobDb.collection("forum_replies").where("volunteerId", "==", BOB_UID).get());
+
+  await assertFails(charlieDb.collection("forum_replies").doc("fr_1").get());
+  await assertFails(charlieDb.collection("forum_replies").where("postAuthorId", "==", ALICE_UID).get());
+  await assertFails(charlieDb.collection("forum_replies").where("volunteerId", "==", BOB_UID).get());
+  await assertFails(charlieDb.collection("forum_replies").get());
+  await assertFails(bobDb.collection("forum_replies").get());
+
+  // Bob can edit own pending message, CANNOT self-accept
+  await assertSucceeds(
+    bobDb.collection("forum_replies").doc("fr_1").update({
+      message: "Updated: Main 15 minute me pahunch jaunga.",
+      updatedAt: new Date(Date.now() - 2500),
+    })
+  );
+  await assertFails(
+    bobDb.collection("forum_replies").doc("fr_1").update({
+      status: "ACCEPTED",
+      updatedAt: new Date(Date.now() - 2400),
+    })
+  );
+
+  // Alice (post author) privately replies and accepts Bob's offer, then marks completed
+  await assertSucceeds(
+    aliceDb.collection("forum_replies").doc("fr_1").update({
+      authorResponse: "Dhanyawad Bob ji, kripya Masjid Gali gate par call karein.",
+      status: "ACCEPTED",
+      updatedAt: new Date(Date.now() - 2000),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("forum_replies").doc("fr_1").update({
+      status: "COMPLETED",
+      updatedAt: new Date(Date.now() - 1500),
+    })
+  );
+
+  // Terminal state lock: once COMPLETED, neither Bob nor Alice can mutate the reply
+  await assertFails(
+    aliceDb.collection("forum_replies").doc("fr_1").update({
+      status: "PENDING",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Alice marks post RESOLVED -> terminal state lock prevents further edits & new volunteer replies
+  await assertSucceeds(
+    aliceDb.collection("forum_posts").doc("fp_1").update({
+      status: "RESOLVED",
+      updatedAt: new Date(Date.now() - 1200),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("forum_posts").doc("fp_1").update({
+      status: "OPEN",
+      updatedAt: new Date(Date.now() - 900),
+    })
+  );
+  await assertFails(
+    charlieDb.collection("forum_replies").doc("fr_late").set({
+      ...validReply,
+      volunteerId: "charlie_tarapur_789",
+      volunteerName: "Charlie",
+    })
+  );
+
+  // Admin can moderate/delete
+  await assertSucceeds(adminDb.collection("forum_replies").get());
+  await assertSucceeds(adminDb.collection("forum_posts").doc("fp_1").delete());
+});
+
+// 10. Forum Minimal Profile & Available Volunteer Split Collection: Display Name + Volunteer toggle + anti-spoofing
+test("Forum Profile & Available Volunteers: owner updates displayName & volunteer toggle; guests & spoofing denied", async () => {
+  const guestDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com" }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@example.com" }).firestore();
+  const now = new Date(Date.now() - 3000);
+
+  // Alice initializes her user profile
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set(validProfilePayload(ALICE_UID, "alice@example.com", now))
+  );
+
+  // Alice updates Display Name and marks herself Available Volunteer in /users/{uid}
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      displayName: "Alice Didi (Ward 06)",
+      availableVolunteer: true,
+      updatedAt: new Date(Date.now() - 2000),
+    })
+  );
+
+  // Alice CANNOT spoof kycStatus='VERIFIED' in /forum_volunteers/{uid} while /users/{uid} is UNVERIFIED
+  await assertFails(
+    aliceDb.collection("forum_volunteers").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice Didi (Ward 06)",
+      area: "Ward 06: Purani Bazaar Dhobi Tola (पुरानी बाजार धोबी टोला)",
+      kycStatus: "VERIFIED",
+      available: true,
+      updatedAt: new Date(Date.now() - 1800),
+    })
+  );
+
+  // Alice writes valid PII-free entry to /forum_volunteers/{uid}
+  await assertSucceeds(
+    aliceDb.collection("forum_volunteers").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice Didi (Ward 06)",
+      area: "Ward 06: Purani Bazaar Dhobi Tola (पुरानी बाजार धोबी टोला)",
+      kycStatus: "UNVERIFIED",
+      available: true,
+      updatedAt: new Date(Date.now() - 1500),
+    })
+  );
+
+  // Signed-in Bob CAN list available==true volunteers; Guest & unfiltered list DENIED
+  await assertSucceeds(bobDb.collection("forum_volunteers").where("available", "==", true).get());
+  await assertFails(guestDb.collection("forum_volunteers").where("available", "==", true).get());
+  await assertFails(bobDb.collection("forum_volunteers").get());
+
+  // Bob CANNOT modify or delete Alice's volunteer profile
+  await assertFails(
+    bobDb.collection("forum_volunteers").doc(ALICE_UID).update({
+      available: false,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(bobDb.collection("forum_volunteers").doc(ALICE_UID).delete());
+
+  // Alice marks herself unavailable -> Bob can no longer get her doc directly
+  await assertSucceeds(
+    aliceDb.collection("forum_volunteers").doc(ALICE_UID).update({
+      available: false,
+      updatedAt: new Date(Date.now() - 800),
+    })
+  );
+  await assertFails(bobDb.collection("forum_volunteers").doc(ALICE_UID).get());
+  await assertSucceeds(aliceDb.collection("forum_volunteers").doc(ALICE_UID).get());
+});
+
+// 11. Forum Categories (Medical/Errands/Lost & Found), Status (Pending -> In Progress -> Completed), & Private Chat Sub-collection
+test("Forum Categories, Post Status Lifecycle & Private Chat Sub-collection: strict 1-on-1 isolation and immutability", async () => {
+  const guestDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com" }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@example.com" }).firestore();
+  const charlieDb = testEnv.authenticatedContext("charlie_tarapur_789", { email: "charlie@example.com" }).firestore();
+  const created = new Date(Date.now() - 5000);
+
+  // Alice creates a Medical help request with initial status: "Pending"
+  await assertSucceeds(
+    aliceDb.collection("forum_posts").doc("fp_med_1").set({
+      userId: ALICE_UID,
+      authorName: "Alice Devi",
+      authorKycStatus: "VERIFIED",
+      title: "Insulin vial needed from Tarapur Bazaar",
+      description: "Need quick medical pickup from Tarapur Bazaar pharmacy.",
+      category: "Medical",
+      area: "Ward 06: Purani Bazaar Dhobi Tola (पुरानी बाजार धोबी टोला)",
+      urgent: true,
+      status: "Pending",
+      visibility: "VERIFIED_RESIDENTS",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Alice transitions status: Pending -> In Progress
+  await assertSucceeds(
+    aliceDb.collection("forum_posts").doc("fp_med_1").update({
+      status: "In Progress",
+      updatedAt: new Date(Date.now() - 4000),
+    })
+  );
+
+  // Bob opens a private volunteer reply thread on Alice's request
+  await assertSucceeds(
+    bobDb.collection("forum_replies").doc("fr_chat_1").set({
+      postId: "fp_med_1",
+      postTitle: "Insulin vial needed from Tarapur Bazaar",
+      postAuthorId: ALICE_UID,
+      volunteerId: BOB_UID,
+      volunteerName: "Bob Kumar",
+      volunteerArea: "Ward 06: Purani Bazaar Dhobi Tola (पुरानी बाजार धोबी टोला)",
+      volunteerKycStatus: "VERIFIED",
+      message: "Main medical store ke paas hoon, madad kar sakta hoon.",
+      privateContactNote: "",
+      authorResponse: "",
+      status: "PENDING",
+      createdAt: new Date(Date.now() - 3500),
+      updatedAt: new Date(Date.now() - 3500),
+    })
+  );
+
+  const chatCol = (db) => db.collection("forum_replies").doc("fr_chat_1").collection("messages");
+
+  // Bob & Alice exchange private sub-collection chat messages
+  await assertSucceeds(
+    chatCol(bobDb).doc("msg_1").set({
+      senderId: BOB_UID,
+      senderName: "Bob Kumar",
+      text: "Kaunsi pharmacy se lena hai?",
+      postAuthorId: ALICE_UID,
+      volunteerId: BOB_UID,
+      createdAt: new Date(Date.now() - 3000),
+    })
+  );
+  await assertSucceeds(
+    chatCol(aliceDb).doc("msg_2").set({
+      senderId: ALICE_UID,
+      senderName: "Alice Devi",
+      text: "Maa Durga Medical, Purani Bazaar. Dhanyawad!",
+      postAuthorId: ALICE_UID,
+      volunteerId: BOB_UID,
+      createdAt: new Date(Date.now() - 2500),
+    })
+  );
+
+  // Both Alice & Bob can list messages with their participant filter
+  await assertSucceeds(chatCol(aliceDb).where("postAuthorId", "==", ALICE_UID).get());
+  await assertSucceeds(chatCol(bobDb).where("volunteerId", "==", BOB_UID).get());
+
+  // ZERO-TRUST ISOLATION: Guest and Charlie (3rd party) CANNOT read, list, or send chat messages in this thread
+  await assertFails(chatCol(guestDb).where("postAuthorId", "==", ALICE_UID).get());
+  await assertFails(chatCol(charlieDb).doc("msg_1").get());
+  await assertFails(chatCol(charlieDb).where("postAuthorId", "==", ALICE_UID).get());
+  await assertFails(chatCol(charlieDb).where("volunteerId", "==", BOB_UID).get());
+  await assertFails(chatCol(bobDb).get()); // Unfiltered list denied
+  await assertFails(
+    chatCol(charlieDb).doc("msg_intrude").set({
+      senderId: "charlie_tarapur_789",
+      senderName: "Charlie",
+      text: "Trying to intrude",
+      postAuthorId: ALICE_UID,
+      volunteerId: BOB_UID,
+      createdAt: new Date(Date.now() - 2000),
+    })
+  );
+
+  // Chat messages are immutable (updates rejected)
+  await assertFails(chatCol(bobDb).doc("msg_1").update({ text: "Tampered text" }));
+
+  // Alice marks post Completed -> terminal state locked
+  await assertSucceeds(
+    aliceDb.collection("forum_posts").doc("fp_med_1").update({
+      status: "Completed",
+      updatedAt: new Date(Date.now() - 1500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("forum_posts").doc("fp_med_1").update({
+      status: "Pending",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+});
+
+
+
+
 
 

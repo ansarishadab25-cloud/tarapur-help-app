@@ -34,4 +34,15 @@
     <string name="action_live_voice">Voice Chat (बोलकर बात करें)</string>
     <string name="live_voice_title">बोलकर बात करें (Live Voice)</string>
     <string name="live_search_grounding_title">Live Google Search — आज के बिहार अपडेट्स</string>
+    <string name="nav_forum">Forum</string>
+    <string name="forum_title">Community Help Forum</string>
+    <string name="forum_subtitle">Private &amp; verified Tarapur neighbor assistance</string>
+    <string name="forum_post_request">Post Help Request</string>
+    <string name="forum_offer_help_privately">Offer Help Privately</string>
+    <string name="forum_private_badge">Private 1-on-1 Volunteer Replies</string>
+    <string name="forum_profile_title">My Forum Profile</string>
+    <string name="forum_display_name_label">Display Name</string>
+    <string name="forum_available_volunteer_label">Available Volunteer</string>
+    <string name="forum_save_profile">Save</string>
+    <string name="forum_private_chat_notice">Private 1-on-1 chat visible only to the requester &amp; assigned volunteer.</string>
 </resources>

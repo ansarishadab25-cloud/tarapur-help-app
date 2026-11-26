@@ -881,6 +881,483 @@ class TarapurRepository(
         }
     }
 
+    // --- COMMUNITY HELP FORUM (Authenticated Residents Only + Strictly Private Volunteer Replies) ---
+
+    fun observeForumPosts(userId: String): Flow<List<ForumPost>> = flow {
+        val uid = requireUserId()
+        check(uid == userId) { "Refusing cross-user forum observation." }
+        val path = "forum_posts"
+        emitAll(
+            db.collection("forum_posts")
+                .whereEqualTo("visibility", ForumConstants.VISIBILITY_VERIFIED_RESIDENTS)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        ForumPost::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedWith(
+                        compareBy<ForumPost> { ForumConstants.isTerminalPostStatus(it.status) }
+                            .thenByDescending { it.urgent }
+                            .thenByDescending { it.createdAt?.seconds ?: 0L }
+                    )
+                }
+                .catch { error ->
+                    logStreamErrorIfActive(error, OperationType.LIST, path, uid)
+                    throw error
+                }
+        )
+    }
+
+    suspend fun refreshForumPostsFromServer(): Result<List<ForumPost>> {
+        val path = "forum_posts"
+        return try {
+            val uid = requireUserId()
+            val snapshot = try {
+                db.collection("forum_posts")
+                    .whereEqualTo("visibility", ForumConstants.VISIBILITY_VERIFIED_RESIDENTS)
+                    .get(Source.SERVER)
+                    .await()
+            } catch (_: Exception) {
+                db.collection("forum_posts")
+                    .whereEqualTo("visibility", ForumConstants.VISIBILITY_VERIFIED_RESIDENTS)
+                    .get()
+                    .await()
+            }
+            val list = snapshot.toObjects(
+                ForumPost::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ).sortedWith(
+                compareBy<ForumPost> { ForumConstants.isTerminalPostStatus(it.status) }
+                    .thenByDescending { it.urgent }
+                    .thenByDescending { it.createdAt?.seconds ?: 0L }
+            )
+            Result.success(list)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeIncomingForumReplies(userId: String): Flow<List<ForumReply>> = flow {
+        val uid = requireUserId()
+        check(uid == userId) { "Refusing cross-user incoming forum replies query." }
+        val path = "forum_replies"
+        emitAll(
+            db.collection("forum_replies")
+                .whereEqualTo("postAuthorId", uid)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        ForumReply::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    logStreamErrorIfActive(error, OperationType.LIST, path, uid)
+                    throw error
+                }
+        )
+    }
+
+    fun observeMySentForumReplies(userId: String): Flow<List<ForumReply>> = flow {
+        val uid = requireUserId()
+        check(uid == userId) { "Refusing cross-user sent forum replies query." }
+        val path = "forum_replies"
+        emitAll(
+            db.collection("forum_replies")
+                .whereEqualTo("volunteerId", uid)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        ForumReply::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    logStreamErrorIfActive(error, OperationType.LIST, path, uid)
+                    throw error
+                }
+        )
+    }
+
+    suspend fun createForumPost(
+        authorName: String,
+        authorKycStatus: String,
+        title: String,
+        description: String,
+        category: String,
+        area: String,
+        urgent: Boolean
+    ): Result<Unit> {
+        var docPath = "forum_posts"
+        return try {
+            val uid = requireUserId()
+            val safeName = authorName.trim().ifBlank { "Tarapur Resident" }.take(60)
+            val safeKyc = if (authorKycStatus in listOf("UNVERIFIED", "SUBMITTED", "VERIFIED")) {
+                authorKycStatus
+            } else {
+                "UNVERIFIED"
+            }
+            val cleanTitle = title.trim()
+            val cleanDesc = description.trim()
+            require(cleanTitle.length in 3..120) { "Request title must be between 3 and 120 characters." }
+            require(cleanDesc.length in 5..600) { "Details must be between 5 and 600 characters." }
+            require(category in ForumConstants.ALLOWED_CATEGORIES) { "Please choose a valid help category." }
+            require(area in TarapurConstants.AREAS) { "Please select a Tarapur Ward or Area." }
+
+            val docRef = db.collection("forum_posts").document()
+            docPath = docRef.path
+            val payload = mapOf(
+                "userId" to uid,
+                "authorName" to safeName,
+                "authorKycStatus" to safeKyc,
+                "title" to cleanTitle,
+                "description" to cleanDesc,
+                "category" to category,
+                "area" to area,
+                "urgent" to urgent,
+                "status" to ForumConstants.STATUS_PENDING,
+                "visibility" to ForumConstants.VISIBILITY_VERIFIED_RESIDENTS,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateForumPostStatus(postId: String, status: String): Result<Unit> {
+        val docPath = "forum_posts/$postId"
+        return try {
+            requireUserId()
+            require(postId.isNotBlank()) { "Post ID is required." }
+            require(
+                status in listOf(
+                    ForumConstants.STATUS_PENDING,
+                    ForumConstants.STATUS_IN_PROGRESS,
+                    ForumConstants.STATUS_COMPLETED,
+                    ForumConstants.STATUS_OPEN,
+                    ForumConstants.STATUS_RESOLVED
+                )
+            ) { "Invalid status." }
+            db.collection("forum_posts").document(postId).update(
+                mapOf(
+                    "status" to status,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteForumPost(postId: String): Result<Unit> {
+        val docPath = "forum_posts/$postId"
+        return try {
+            requireUserId()
+            require(postId.isNotBlank()) { "Post ID is required." }
+            db.collection("forum_posts").document(postId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun sendPrivateForumReply(
+        post: ForumPost,
+        volunteerName: String,
+        volunteerArea: String,
+        volunteerKycStatus: String,
+        message: String,
+        privateContactNote: String
+    ): Result<Unit> {
+        var docPath = "forum_replies"
+        return try {
+            val uid = requireUserId()
+            require(post.id.isNotBlank() && post.userId.isNotBlank()) { "Invalid help request." }
+            require(uid != post.userId) { "Aap apni khud ki post par volunteer reply nahi bhej sakte." }
+            require(!ForumConstants.isTerminalPostStatus(post.status)) { "Yeh help request pehle hi complete ho chuki hai." }
+
+            val cleanMsg = message.trim()
+            val cleanContact = privateContactNote.trim().take(120)
+            val safeName = volunteerName.trim().ifBlank { "Tarapur Volunteer" }.take(60)
+            val safeArea = volunteerArea.trim().take(160)
+            val safeKyc = if (volunteerKycStatus in listOf("UNVERIFIED", "SUBMITTED", "VERIFIED")) {
+                volunteerKycStatus
+            } else {
+                "UNVERIFIED"
+            }
+
+            require(cleanMsg.length in 3..500) { "Please write a helpful message (3–500 characters)." }
+
+            val docRef = db.collection("forum_replies").document()
+            docPath = docRef.path
+            val payload = mapOf(
+                "postId" to post.id,
+                "postTitle" to post.title.trim().take(120).ifBlank { "Help Request" },
+                "postAuthorId" to post.userId,
+                "volunteerId" to uid,
+                "volunteerName" to safeName,
+                "volunteerArea" to safeArea,
+                "volunteerKycStatus" to safeKyc,
+                "message" to cleanMsg,
+                "privateContactNote" to cleanContact,
+                "authorResponse" to "",
+                "status" to ForumConstants.REPLY_PENDING,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun respondToPrivateForumReply(
+        replyId: String,
+        authorResponse: String,
+        newStatus: String
+    ): Result<Unit> {
+        val docPath = "forum_replies/$replyId"
+        return try {
+            requireUserId()
+            require(replyId.isNotBlank()) { "Reply ID is required." }
+            require(
+                newStatus in listOf(
+                    ForumConstants.REPLY_PENDING,
+                    ForumConstants.REPLY_ACCEPTED,
+                    ForumConstants.REPLY_DECLINED,
+                    ForumConstants.REPLY_COMPLETED
+                )
+            ) { "Invalid reply status." }
+            val cleanResponse = authorResponse.trim().take(400)
+            db.collection("forum_replies").document(replyId).update(
+                mapOf(
+                    "authorResponse" to cleanResponse,
+                    "status" to newStatus,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteForumReply(replyId: String): Result<Unit> {
+        val docPath = "forum_replies/$replyId"
+        return try {
+            requireUserId()
+            require(replyId.isNotBlank()) { "Reply ID is required." }
+            db.collection("forum_replies").document(replyId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // --- PRIVATE 1-ON-1 CHAT SUB-COLLECTION (/forum_replies/{replyId}/messages/{messageId}) ---
+
+    fun observeForumChatMessages(reply: ForumReply, userId: String): Flow<List<ForumChatMessage>> = flow {
+        val uid = requireUserId()
+        check(uid == userId) { "Refusing cross-user chat observation." }
+        check(uid == reply.postAuthorId || uid == reply.volunteerId) {
+            "Only the requester and assigned volunteer can read this private chat."
+        }
+        val path = "forum_replies/${reply.id}/messages"
+        val filterField = if (uid == reply.postAuthorId) "postAuthorId" else "volunteerId"
+        emitAll(
+            db.collection("forum_replies")
+                .document(reply.id)
+                .collection("messages")
+                .whereEqualTo(filterField, uid)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        ForumChatMessage::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedBy { it.createdAt?.seconds ?: Long.MAX_VALUE }
+                }
+                .catch { error ->
+                    logStreamErrorIfActive(error, OperationType.LIST, path, uid)
+                    throw error
+                }
+        )
+    }
+
+    suspend fun sendForumChatMessage(
+        reply: ForumReply,
+        senderName: String,
+        text: String
+    ): Result<Unit> {
+        var docPath = "forum_replies/${reply.id}/messages"
+        return try {
+            val uid = requireUserId()
+            require(reply.id.isNotBlank()) { "Invalid chat thread." }
+            require(uid == reply.postAuthorId || uid == reply.volunteerId) {
+                "Only thread participants can send private messages."
+            }
+            require(reply.status != ForumConstants.REPLY_DECLINED && reply.status != ForumConstants.REPLY_COMPLETED) {
+                "This private thread is closed."
+            }
+            val cleanText = text.trim()
+            require(cleanText.length in 1..500) { "Message must be between 1 and 500 characters." }
+            val safeSender = senderName.trim().ifBlank { "Tarapur Resident" }.take(60)
+
+            val docRef = db.collection("forum_replies")
+                .document(reply.id)
+                .collection("messages")
+                .document()
+            docPath = docRef.path
+            val payload = mapOf(
+                "senderId" to uid,
+                "senderName" to safeSender,
+                "text" to cleanText,
+                "postAuthorId" to reply.postAuthorId,
+                "volunteerId" to reply.volunteerId,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    fun observeAvailableForumVolunteers(userId: String): Flow<List<ForumVolunteer>> = flow {
+        val uid = requireUserId()
+        check(uid == userId) { "Refusing cross-user forum volunteer observation." }
+        val path = "forum_volunteers"
+        emitAll(
+            db.collection("forum_volunteers")
+                .whereEqualTo("available", true)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        ForumVolunteer::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedWith(
+                        compareByDescending<ForumVolunteer> { it.kycStatus == "VERIFIED" }
+                            .thenByDescending { it.updatedAt?.seconds ?: 0L }
+                    )
+                }
+                .catch { error ->
+                    logStreamErrorIfActive(error, OperationType.LIST, path, uid)
+                    throw error
+                }
+        )
+    }
+
+    suspend fun updateForumProfile(
+        userId: String,
+        displayName: String,
+        availableVolunteer: Boolean,
+        fallbackArea: String = TarapurConstants.AREAS.first(),
+        fallbackEmail: String = ""
+    ): Result<Unit> {
+        var docPath = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Refusing cross-user forum profile update." }
+            val cleanName = displayName.trim()
+            require(cleanName.length in 1..60) { "Display Name must be between 1 and 60 characters." }
+
+            val userRef = db.collection("users").document(uid)
+            val userSnap = userRef.get().await()
+            val resolvedArea = userSnap.getString("preferredArea")
+                ?.takeIf { it in TarapurConstants.AREAS }
+                ?: if (fallbackArea in TarapurConstants.AREAS) fallbackArea else TarapurConstants.AREAS.first()
+            val resolvedKyc = userSnap.getString("kycStatus")
+                ?.takeIf { it in listOf("UNVERIFIED", "SUBMITTED", "VERIFIED") }
+                ?: "UNVERIFIED"
+
+            if (userSnap.exists()) {
+                userRef.update(
+                    mapOf(
+                        "displayName" to cleanName,
+                        "availableVolunteer" to availableVolunteer,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                userRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "displayName" to cleanName,
+                        "email" to fallbackEmail.trim().take(120),
+                        "preferredArea" to resolvedArea,
+                        "whatsappNumber" to "",
+                        "kycStatus" to "UNVERIFIED",
+                        "blocked" to false,
+                        "availableVolunteer" to availableVolunteer,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+
+            // Sync PII-free split collection /forum_volunteers/{uid}
+            val volunteerRef = db.collection("forum_volunteers").document(uid)
+            docPath = volunteerRef.path
+            val volunteerSnap = volunteerRef.get().await()
+            if (volunteerSnap.exists()) {
+                volunteerRef.update(
+                    mapOf(
+                        "displayName" to cleanName,
+                        "area" to resolvedArea,
+                        "kycStatus" to resolvedKyc,
+                        "available" to availableVolunteer,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else if (availableVolunteer) {
+                volunteerRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "displayName" to cleanName,
+                        "area" to resolvedArea,
+                        "kycStatus" to resolvedKyc,
+                        "available" to true,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
     private fun logStreamErrorIfActive(
         error: Throwable,
         operationType: OperationType,

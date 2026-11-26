@@ -57,3 +57,30 @@ val StatusError = Color(0xFFC62828)
 val StatusErrorBg = Color(0xFFFEE2E2)
 val DarkStatusError = Color(0xFFFCA5A5)
 val DarkStatusErrorBg = Color(0xFF44161A)
+
+// Forum Category & Status Tag Colors (Light & Dark)
+val CatMedicalFg = Color(0xFFB42318)
+val CatMedicalBg = Color(0xFFFDECEC)
+val DarkCatMedicalFg = Color(0xFFFDA29B)
+val DarkCatMedicalBg = Color(0xFF3F161A)
+
+val CatErrandsFg = Color(0xFF1D4ED8)
+val CatErrandsBg = Color(0xFFEAF2FF)
+val DarkCatErrandsFg = Color(0xFF93C5FD)
+val DarkCatErrandsBg = Color(0xFF132744)
+
+val CatLostFoundFg = Color(0xFFB45309)
+val CatLostFoundBg = Color(0xFFFFF4E5)
+val DarkCatLostFoundFg = Color(0xFFFCD34D)
+val DarkCatLostFoundBg = Color(0xFF3A270B)
+
+val CatElderlyFg = Color(0xFF6D28D9)
+val CatElderlyBg = Color(0xFFF3EAFF)
+val DarkCatElderlyFg = Color(0xFFC4B5FD)
+val DarkCatElderlyBg = Color(0xFF281845)
+
+val CatDocumentsFg = Color(0xFF0F766E)
+val CatDocumentsBg = Color(0xFFE6FAF5)
+val DarkCatDocumentsFg = Color(0xFF5EEAD4)
+val DarkCatDocumentsBg = Color(0xFF0E332F)
+

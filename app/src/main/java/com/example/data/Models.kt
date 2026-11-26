@@ -285,6 +285,7 @@ data class UserProfile(
     val digiLockerStatus: String = TarapurConstants.VERIFY_NOT_STARTED,
     val aadhaarEsignStatus: String = TarapurConstants.VERIFY_NOT_STARTED,
     val blocked: Boolean = false,
+    val availableVolunteer: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -408,4 +409,129 @@ data class BiharNoticeAlert(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+object ForumConstants {
+    const val CATEGORY_MEDICAL = "Medical"
+    const val CATEGORY_ERRANDS = "Errands"
+    const val CATEGORY_LOST_FOUND = "Lost & Found"
+    const val CATEGORY_ELDERLY_CARE = "Elderly Care"
+    const val CATEGORY_DOCUMENTS = "Documents"
+    const val CATEGORY_GENERAL_HELP = "General Help"
+
+    // Legacy category aliases kept for backward-compatibility with existing Firestore docs
+    const val CATEGORY_MEDICINE = CATEGORY_MEDICAL
+    const val CATEGORY_DOC_PICKUP = CATEGORY_DOCUMENTS
+
+    val CATEGORIES = listOf(
+        CATEGORY_MEDICAL,
+        CATEGORY_ERRANDS,
+        CATEGORY_LOST_FOUND,
+        CATEGORY_ELDERLY_CARE,
+        CATEGORY_DOCUMENTS,
+        CATEGORY_GENERAL_HELP
+    )
+
+    val ALLOWED_CATEGORIES = CATEGORIES + listOf("Medicine Delivery", "Document & Pickup")
+
+    const val STATUS_PENDING = "Pending"
+    const val STATUS_IN_PROGRESS = "In Progress"
+    const val STATUS_COMPLETED = "Completed"
+
+    // Legacy status aliases
+    const val STATUS_OPEN = "OPEN"
+    const val STATUS_RESOLVED = "RESOLVED"
+
+    val POST_STATUSES = listOf(
+        STATUS_PENDING,
+        STATUS_IN_PROGRESS,
+        STATUS_COMPLETED
+    )
+
+    fun isTerminalPostStatus(status: String): Boolean {
+        return status == STATUS_COMPLETED || status == STATUS_RESOLVED
+    }
+
+    fun normalizedPostStatus(status: String): String = when (status) {
+        STATUS_OPEN, STATUS_PENDING -> STATUS_PENDING
+        "IN_PROGRESS", STATUS_IN_PROGRESS -> STATUS_IN_PROGRESS
+        STATUS_RESOLVED, STATUS_COMPLETED -> STATUS_COMPLETED
+        else -> STATUS_PENDING
+    }
+
+    fun normalizedCategory(category: String): String = when (category) {
+        "Medicine Delivery" -> CATEGORY_MEDICAL
+        "Document & Pickup" -> CATEGORY_DOCUMENTS
+        else -> category
+    }
+
+    const val VISIBILITY_VERIFIED_RESIDENTS = "VERIFIED_RESIDENTS"
+
+    const val REPLY_PENDING = "PENDING"
+    const val REPLY_ACCEPTED = "ACCEPTED"
+    const val REPLY_DECLINED = "DECLINED"
+    const val REPLY_COMPLETED = "COMPLETED"
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ForumPost(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val authorName: String = "",
+    val authorKycStatus: String = "UNVERIFIED",
+    val title: String = "",
+    val description: String = "",
+    val category: String = ForumConstants.CATEGORY_MEDICAL,
+    val area: String = TarapurConstants.AREAS.first(),
+    val urgent: Boolean = false,
+    val status: String = ForumConstants.STATUS_PENDING,
+    val visibility: String = ForumConstants.VISIBILITY_VERIFIED_RESIDENTS,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ForumReply(
+    @DocumentId val id: String = "",
+    val postId: String = "",
+    val postTitle: String = "",
+    val postAuthorId: String = "",
+    val volunteerId: String = "",
+    val volunteerName: String = "",
+    val volunteerArea: String = "",
+    val volunteerKycStatus: String = "UNVERIFIED",
+    val message: String = "",
+    val privateContactNote: String = "",
+    val authorResponse: String = "",
+    val status: String = ForumConstants.REPLY_PENDING,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ForumChatMessage(
+    @DocumentId val id: String = "",
+    val senderId: String = "",
+    val senderName: String = "",
+    val text: String = "",
+    val postAuthorId: String = "",
+    val volunteerId: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ForumVolunteer(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val displayName: String = "",
+    val area: String = TarapurConstants.AREAS.first(),
+    val kycStatus: String = "UNVERIFIED",
+    val available: Boolean = false,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+
 

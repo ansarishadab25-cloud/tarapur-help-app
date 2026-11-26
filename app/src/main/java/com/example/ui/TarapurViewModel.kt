@@ -7,6 +7,11 @@ import com.example.data.AiShikayatResult
 import com.example.data.BiharNoticeAlert
 import com.example.data.CachedLiveUpdatesBundle
 import com.example.data.CivicComplaint
+import com.example.data.ForumChatMessage
+import com.example.data.ForumConstants
+import com.example.data.ForumPost
+import com.example.data.ForumReply
+import com.example.data.ForumVolunteer
 import com.example.data.HelpTask
 import com.example.data.HelperApplication
 import com.example.data.LiveBiharSearchResult
@@ -24,6 +29,7 @@ import com.example.data.cache.AiQueryCacheRepository
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
@@ -37,6 +43,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -82,9 +89,16 @@ data class AutoLiveUpdatesUiState(
 
 enum class MainTab {
     HOME,
+    FORUM,
     SARKARI_SEVA,
     MY_TASKS,
     PROFILE
+}
+
+enum class ForumScopeFilter(val label: String) {
+    ALL("All Requests"),
+    MY_POSTS("My Requests"),
+    MY_REPLIES("My Private Replies")
 }
 
 enum class HomeServiceCategory(
@@ -173,8 +187,27 @@ class TarapurViewModel(
     private val _isRefreshingSarkari = MutableStateFlow(false)
     val isRefreshingSarkari: StateFlow<Boolean> = _isRefreshingSarkari.asStateFlow()
 
+    private val _isRefreshingForum = MutableStateFlow(false)
+    val isRefreshingForum: StateFlow<Boolean> = _isRefreshingForum.asStateFlow()
+
+    private val _forumSearchQuery = MutableStateFlow("")
+    val forumSearchQuery: StateFlow<String> = _forumSearchQuery.asStateFlow()
+
+    private val _forumCategoryFilter = MutableStateFlow("All")
+    val forumCategoryFilter: StateFlow<String> = _forumCategoryFilter.asStateFlow()
+
+    private val _forumScopeFilter = MutableStateFlow(ForumScopeFilter.ALL)
+    val forumScopeFilter: StateFlow<ForumScopeFilter> = _forumScopeFilter.asStateFlow()
+
     private val _manualRefreshedTasks = MutableStateFlow<List<HelpTask>?>(null)
     private val _manualRefreshedNotices = MutableStateFlow<List<BiharNoticeAlert>?>(null)
+    private val _manualRefreshedForumPosts = MutableStateFlow<List<ForumPost>?>(null)
+
+    private val _activeChatReply = MutableStateFlow<ForumReply?>(null)
+    val activeChatReply: StateFlow<ForumReply?> = _activeChatReply.asStateFlow()
+
+    private val _isSendingChatMessage = MutableStateFlow(false)
+    val isSendingChatMessage: StateFlow<Boolean> = _isSendingChatMessage.asStateFlow()
 
     private val _isSubmitting = MutableStateFlow(false)
     val isSubmitting: StateFlow<Boolean> = _isSubmitting.asStateFlow()
@@ -414,6 +447,148 @@ class TarapurViewModel(
         initialValue = if (currentUserId.isNullOrBlank()) UiState.Success(emptyList()) else UiState.Loading
     )
 
+    // --- COMMUNITY HELP FORUM (Strictly Auth-Gated) ---
+
+    private val liveForumPostsState: StateFlow<UiState<List<ForumPost>>> = if (currentUserId.isNullOrBlank()) {
+        flowOf<UiState<List<ForumPost>>>(UiState.Success(emptyList()))
+    } else {
+        repository.observeForumPosts(currentUserId)
+            .map<List<ForumPost>, UiState<List<ForumPost>>> { UiState.Success(it) }
+            .catch { error ->
+                val root = unwrapFirestoreError(error)
+                Log.w(TAG, "Error observing forum posts", root)
+                emit(UiState.Error(root.message ?: "Failed to load community help forum"))
+            }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = if (currentUserId.isNullOrBlank()) UiState.Success(emptyList()) else UiState.Loading
+    )
+
+    val forumRepliesByPostId: StateFlow<Map<String, List<ForumReply>>> = if (currentUserId.isNullOrBlank()) {
+        flowOf(emptyMap())
+    } else {
+        combine(
+            repository.observeIncomingForumReplies(currentUserId).catch { error ->
+                Log.w(TAG, "Error observing incoming forum replies", unwrapFirestoreError(error))
+                emit(emptyList())
+            },
+            repository.observeMySentForumReplies(currentUserId).catch { error ->
+                Log.w(TAG, "Error observing sent forum replies", unwrapFirestoreError(error))
+                emit(emptyList())
+            }
+        ) { incoming, sent ->
+            val deduped = linkedMapOf<String, ForumReply>()
+            incoming.forEach { deduped[it.id] = it }
+            sent.forEach { deduped[it.id] = it }
+            deduped.values
+                .sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
+                .groupBy { it.postId }
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = emptyMap()
+    )
+
+    val availableForumVolunteers: StateFlow<List<ForumVolunteer>> = if (currentUserId.isNullOrBlank()) {
+        flowOf(emptyList())
+    } else {
+        repository.observeAvailableForumVolunteers(currentUserId)
+            .catch { error ->
+                Log.w(TAG, "Error observing available forum volunteers", unwrapFirestoreError(error))
+                emit(emptyList())
+            }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = emptyList()
+    )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val activeChatMessagesState: StateFlow<UiState<List<ForumChatMessage>>> = _activeChatReply
+        .flatMapLatest { reply ->
+            val uid = currentUserId
+            if (reply == null || uid.isNullOrBlank()) {
+                flowOf<UiState<List<ForumChatMessage>>>(UiState.Success(emptyList()))
+            } else {
+                repository.observeForumChatMessages(reply = reply, userId = uid)
+                    .map<List<ForumChatMessage>, UiState<List<ForumChatMessage>>> { UiState.Success(it) }
+                    .catch { error ->
+                        val root = unwrapFirestoreError(error)
+                        Log.w(TAG, "Error observing private forum chat messages", root)
+                        emit(UiState.Error(root.message ?: "Failed to load private chat"))
+                    }
+            }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = UiState.Success(emptyList())
+        )
+
+    val filteredForumPostsState: StateFlow<UiState<List<ForumPost>>> = combine(
+        liveForumPostsState,
+        _manualRefreshedForumPosts,
+        forumRepliesByPostId,
+        _forumSearchQuery,
+        _forumCategoryFilter,
+        _forumScopeFilter
+    ) { arr ->
+        @Suppress("UNCHECKED_CAST")
+        val liveState = arr[0] as UiState<List<ForumPost>>
+        @Suppress("UNCHECKED_CAST")
+        val manualRefreshed = arr[1] as List<ForumPost>?
+        @Suppress("UNCHECKED_CAST")
+        val repliesMap = arr[2] as Map<String, List<ForumReply>>
+        val query = (arr[3] as String).trim().lowercase()
+        val category = arr[4] as String
+        val scope = arr[5] as ForumScopeFilter
+
+        if (liveState is UiState.Loading && manualRefreshed == null) {
+            return@combine UiState.Loading
+        }
+        if (liveState is UiState.Error && manualRefreshed == null) {
+            return@combine liveState
+        }
+
+        val combinedMap = linkedMapOf<String, ForumPost>()
+        manualRefreshed.orEmpty().forEach { combinedMap[it.id] = it }
+        (liveState as? UiState.Success)?.data.orEmpty().forEach { combinedMap[it.id] = it }
+
+        val uid = currentUserId.orEmpty()
+        val filtered = combinedMap.values.filter { post ->
+            val normalizedCat = ForumConstants.normalizedCategory(post.category)
+            val matchesCategory = category == "All" ||
+                normalizedCat.equals(category, ignoreCase = true) ||
+                post.category.equals(category, ignoreCase = true)
+            val matchesScope = when (scope) {
+                ForumScopeFilter.ALL -> true
+                ForumScopeFilter.MY_POSTS -> post.userId == uid
+                ForumScopeFilter.MY_REPLIES -> {
+                    val replies = repliesMap[post.id].orEmpty()
+                    replies.any { it.volunteerId == uid || it.postAuthorId == uid }
+                }
+            }
+            val matchesQuery = query.isEmpty() ||
+                post.title.lowercase().contains(query) ||
+                post.description.lowercase().contains(query) ||
+                post.category.lowercase().contains(query) ||
+                normalizedCat.lowercase().contains(query) ||
+                post.area.lowercase().contains(query) ||
+                post.authorName.lowercase().contains(query)
+            matchesCategory && matchesScope && matchesQuery
+        }.sortedWith(
+            compareBy<ForumPost> { ForumConstants.isTerminalPostStatus(it.status) }
+                .thenByDescending { it.urgent }
+                .thenByDescending { it.createdAt?.seconds ?: 0L }
+        )
+        UiState.Success(filtered)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = if (currentUserId.isNullOrBlank()) UiState.Success(emptyList()) else UiState.Loading
+    )
+
     fun selectTab(tab: MainTab, recordHistory: Boolean = true) {
         val target = NavEntry(
             tab = tab,
@@ -585,6 +760,276 @@ class TarapurViewModel(
 
     fun isCurrentUserBlocked(): Boolean {
         return (userProfileState.value as? UiState.Success)?.data?.blocked == true
+    }
+
+    fun updateForumSearchQuery(query: String) {
+        _forumSearchQuery.value = query
+    }
+
+    fun updateForumCategoryFilter(category: String) {
+        _forumCategoryFilter.value = category
+    }
+
+    fun updateForumScopeFilter(scope: ForumScopeFilter) {
+        _forumScopeFilter.value = scope
+    }
+
+    fun refreshForumFeed(isOnline: Boolean) {
+        if (isGuest || _isRefreshingForum.value) return
+        viewModelScope.launch {
+            _isRefreshingForum.value = true
+            try {
+                if (!isOnline) {
+                    delay(300L)
+                    _snackbarMessages.tryEmit("Offline mode — Saved community forum posts dikh rahe hain.")
+                } else {
+                    repository.refreshForumPostsFromServer().onSuccess { posts ->
+                        _manualRefreshedForumPosts.value = posts
+                        _snackbarMessages.tryEmit("Community Help Forum refreshed!")
+                    }.onFailure {
+                        _snackbarMessages.tryEmit("Forum sync nahi ho paya — saved posts dikh rahe hain.")
+                    }
+                }
+            } finally {
+                _isRefreshingForum.value = false
+            }
+        }
+    }
+
+    fun updateForumProfile(
+        displayName: String,
+        availableVolunteer: Boolean,
+        onSuccess: () -> Unit = {}
+    ) {
+        val uid = currentUserId ?: return
+        if (isCurrentUserBlocked()) {
+            _snackbarMessages.tryEmit("Aapka account Admin dwara block kiya gaya hai.")
+            return
+        }
+        viewModelScope.launch {
+            _isSubmitting.value = true
+            val profile = (userProfileState.value as? UiState.Success)?.data
+            val fallbackArea = profile?.preferredArea ?: TarapurConstants.AREAS.first()
+            val result = repository.updateForumProfile(
+                userId = uid,
+                displayName = displayName,
+                availableVolunteer = availableVolunteer,
+                fallbackArea = fallbackArea,
+                fallbackEmail = authEmail
+            )
+            _isSubmitting.value = false
+            result.onSuccess {
+                val statusMsg = if (availableVolunteer) {
+                    "Forum profile saved — You are now listed as an Available Volunteer!"
+                } else {
+                    "Forum profile saved — Volunteer availability paused."
+                }
+                _snackbarMessages.tryEmit(statusMsg)
+                onSuccess()
+            }.onFailure { err ->
+                val msg = if (err is FirebaseFirestoreException && err.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                    "Permission denied — Kripya dobara login karein."
+                } else {
+                    err.message ?: "Could not update forum profile."
+                }
+                _snackbarMessages.tryEmit(msg)
+            }
+        }
+    }
+
+    fun createForumPost(
+        title: String,
+        description: String,
+        category: String,
+        area: String,
+        urgent: Boolean,
+        onSuccess: () -> Unit
+    ) {
+        if (isCurrentUserBlocked()) {
+            _snackbarMessages.tryEmit("Aapka account Admin dwara block kiya gaya hai. Forum post nahi ho sakta.")
+            return
+        }
+        viewModelScope.launch {
+            _isSubmitting.value = true
+            val profile = (userProfileState.value as? UiState.Success)?.data
+            val safeName = profile?.displayName?.takeIf { it.isNotBlank() }
+                ?: authDisplayName.ifBlank { "Tarapur Resident" }
+            val kycStatus = profile?.kycStatus ?: "UNVERIFIED"
+            val result = repository.createForumPost(
+                authorName = safeName,
+                authorKycStatus = kycStatus,
+                title = title,
+                description = description,
+                category = category,
+                area = area,
+                urgent = urgent
+            )
+            _isSubmitting.value = false
+            result.onSuccess {
+                _snackbarMessages.tryEmit("Help request posted! Local volunteers can now reply privately to you.")
+                onSuccess()
+            }.onFailure { err ->
+                val msg = if (err is FirebaseFirestoreException && err.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                    "Permission denied — Kripya dobara login karein ya account status check karein."
+                } else {
+                    err.message ?: "Could not post help request."
+                }
+                _snackbarMessages.tryEmit(msg)
+            }
+        }
+    }
+
+    fun updateForumPostStatus(postId: String, status: String) {
+        if (isCurrentUserBlocked()) {
+            _snackbarMessages.tryEmit("Aapka account blocked hai.")
+            return
+        }
+        viewModelScope.launch {
+            repository.updateForumPostStatus(postId, status).onSuccess {
+                val label = when (ForumConstants.normalizedPostStatus(status)) {
+                    ForumConstants.STATUS_COMPLETED -> "Help request marked as Completed!"
+                    ForumConstants.STATUS_IN_PROGRESS -> "Help request marked as In Progress!"
+                    else -> "Status updated to Pending."
+                }
+                _snackbarMessages.tryEmit(label)
+            }.onFailure { err ->
+                _snackbarMessages.tryEmit(err.message ?: "Could not update request status.")
+            }
+        }
+    }
+
+    fun openForumPrivateChat(reply: ForumReply) {
+        if (isGuest) return
+        _activeChatReply.value = reply
+    }
+
+    fun closeForumPrivateChat() {
+        _activeChatReply.value = null
+    }
+
+    fun sendForumChatMessage(reply: ForumReply, text: String, onSuccess: () -> Unit = {}) {
+        if (isGuest) return
+        if (isCurrentUserBlocked()) {
+            _snackbarMessages.tryEmit("Aapka account blocked hai.")
+            return
+        }
+        val cleaned = text.trim()
+        if (cleaned.isEmpty()) return
+        viewModelScope.launch {
+            _isSendingChatMessage.value = true
+            val profile = (userProfileState.value as? UiState.Success)?.data
+            val senderName = profile?.displayName?.takeIf { it.isNotBlank() }
+                ?: authDisplayName.ifBlank { "Tarapur Resident" }
+            val result = repository.sendForumChatMessage(
+                reply = reply,
+                senderName = senderName,
+                text = cleaned
+            )
+            _isSendingChatMessage.value = false
+            result.onSuccess {
+                onSuccess()
+            }.onFailure { err ->
+                val msg = if (err is FirebaseFirestoreException && err.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                    "Message nahi bheja ja saka — chat closed ho sakti hai ya login check karein."
+                } else {
+                    err.message ?: "Could not send message."
+                }
+                _snackbarMessages.tryEmit(msg)
+            }
+        }
+    }
+
+    fun deleteForumPost(postId: String) {
+        viewModelScope.launch {
+            repository.deleteForumPost(postId).onSuccess {
+                _snackbarMessages.tryEmit("Help request removed.")
+            }.onFailure { err ->
+                _snackbarMessages.tryEmit(err.message ?: "Could not delete help request.")
+            }
+        }
+    }
+
+    fun sendPrivateForumReply(
+        post: ForumPost,
+        message: String,
+        privateContactNote: String,
+        onSuccess: () -> Unit
+    ) {
+        if (isCurrentUserBlocked()) {
+            _snackbarMessages.tryEmit("Aapka account Admin dwara block kiya gaya hai. Reply nahi bhej sakte.")
+            return
+        }
+        viewModelScope.launch {
+            _isSubmitting.value = true
+            val profile = (userProfileState.value as? UiState.Success)?.data
+            val volunteerName = profile?.displayName?.takeIf { it.isNotBlank() }
+                ?: authDisplayName.ifBlank { "Tarapur Volunteer" }
+            val volunteerArea = profile?.preferredArea ?: TarapurConstants.AREAS.first()
+            val volunteerKyc = profile?.kycStatus ?: "UNVERIFIED"
+            val result = repository.sendPrivateForumReply(
+                post = post,
+                volunteerName = volunteerName,
+                volunteerArea = volunteerArea,
+                volunteerKycStatus = volunteerKyc,
+                message = message,
+                privateContactNote = privateContactNote
+            )
+            _isSubmitting.value = false
+            result.onSuccess {
+                _snackbarMessages.tryEmit("Private volunteer reply sent! Only ${post.authorName} and you can see it.")
+                onSuccess()
+            }.onFailure { err ->
+                val msg = if (err is FirebaseFirestoreException && err.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                    "Reply bhejne ki anumati nahi mili — request resolved ho sakti hai ya account check karein."
+                } else {
+                    err.message ?: "Could not send private reply."
+                }
+                _snackbarMessages.tryEmit(msg)
+            }
+        }
+    }
+
+    fun respondToPrivateForumReply(
+        replyId: String,
+        authorResponse: String,
+        newStatus: String,
+        onSuccess: () -> Unit = {}
+    ) {
+        if (isCurrentUserBlocked()) {
+            _snackbarMessages.tryEmit("Aapka account blocked hai.")
+            return
+        }
+        viewModelScope.launch {
+            _isSubmitting.value = true
+            val result = repository.respondToPrivateForumReply(
+                replyId = replyId,
+                authorResponse = authorResponse,
+                newStatus = newStatus
+            )
+            _isSubmitting.value = false
+            result.onSuccess {
+                val msg = when (newStatus) {
+                    ForumConstants.REPLY_ACCEPTED -> "Private response sent & volunteer accepted!"
+                    ForumConstants.REPLY_COMPLETED -> "Volunteer assistance marked completed!"
+                    ForumConstants.REPLY_DECLINED -> "Volunteer offer declined."
+                    else -> "Private reply sent!"
+                }
+                _snackbarMessages.tryEmit(msg)
+                onSuccess()
+            }.onFailure { err ->
+                _snackbarMessages.tryEmit(err.message ?: "Could not send private response.")
+            }
+        }
+    }
+
+    fun deleteForumReply(replyId: String) {
+        viewModelScope.launch {
+            repository.deleteForumReply(replyId).onSuccess {
+                _snackbarMessages.tryEmit("Private reply deleted.")
+            }.onFailure { err ->
+                _snackbarMessages.tryEmit(err.message ?: "Could not delete private reply.")
+            }
+        }
     }
 
     fun createTask(

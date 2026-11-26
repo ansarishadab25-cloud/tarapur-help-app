@@ -22,10 +22,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Assignment
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.Assignment
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Icon
@@ -96,10 +98,20 @@ fun TarapurBottomNavBar(
                     modifier = Modifier.weight(1f)
                 )
 
+                BottomNavItem(
+                    label = stringResource(R.string.nav_forum),
+                    selected = selectedTab == MainTab.FORUM,
+                    selectedIcon = Icons.Filled.Forum,
+                    unselectedIcon = Icons.Outlined.Forum,
+                    testTag = "nav_forum",
+                    onClick = { onSelectTab(MainTab.FORUM) },
+                    modifier = Modifier.weight(1f)
+                )
+
                 // Center-elevated floating lime button slot for Sarkari Seva
                 Box(
                     modifier = Modifier
-                        .weight(1.25f)
+                        .weight(1.2f)
                         .testTag("nav_sarkari_seva"),
                     contentAlignment = Alignment.Center
                 ) {
@@ -252,6 +264,15 @@ fun TarapurNavigationRail(
                 unselectedIcon = Icons.Outlined.Home,
                 testTag = "rail_home",
                 onClick = { onSelectTab(MainTab.HOME) }
+            )
+
+            BottomNavItem(
+                label = stringResource(R.string.nav_forum),
+                selected = selectedTab == MainTab.FORUM,
+                selectedIcon = Icons.Filled.Forum,
+                unselectedIcon = Icons.Outlined.Forum,
+                testTag = "rail_forum",
+                onClick = { onSelectTab(MainTab.FORUM) }
             )
 
             // Prominent Lime Sarkari Seva Hub button

@@ -14,6 +14,7 @@
         "whatsappNumber": "string (empty or 10..15 digits)",
         "kycStatus": "enum(UNVERIFIED, SUBMITTED, VERIFIED)",
         "blocked": "boolean",
+        "availableVolunteer": "optional boolean (default false)",
         "kycFullName": "optional string (2..80)",
         "kycIdType": "optional enum(Aadhaar Card, Voter ID, PAN Card)",
         "kycIdLast4": "optional string (4 alphanumeric/digits)",
@@ -128,6 +129,67 @@
         "active": "boolean",
         "createdAt": "server timestamp",
         "updatedAt": "server timestamp"
+      }
+    },
+    "forum_posts": {
+      "path": "/forum_posts/{postId}",
+      "access": "Authenticated residents only (visibility=='VERIFIED_RESIDENTS' or owner/admin); no guest access, no public PII; blocked users cannot create/update; owner can edit/resolve while not RESOLVED; Admin full moderation/delete",
+      "fields": {
+        "userId": "string (uid)",
+        "authorName": "string (1..60, display name only, no phone/email PII)",
+        "authorKycStatus": "enum(UNVERIFIED, SUBMITTED, VERIFIED)",
+        "title": "string (3..120)",
+        "description": "string (5..600)",
+        "category": "enum(Medical, Errands, Lost & Found, Elderly Care, Documents, General Help, Medicine Delivery, Document & Pickup)",
+        "area": "string (Tarapur 17 Wards + Rural)",
+        "urgent": "boolean",
+        "status": "enum(Pending, In Progress, Completed, OPEN, IN_PROGRESS, RESOLVED)",
+        "visibility": "enum(VERIFIED_RESIDENTS)",
+        "createdAt": "server timestamp",
+        "updatedAt": "server timestamp"
+      }
+    },
+    "forum_replies": {
+      "path": "/forum_replies/{replyId}",
+      "access": "Strictly private between postAuthorId and volunteerId (plus Admin moderation); 3rd-party residents denied get & list; verified parent post existence & postAuthorId on create; blocked users denied",
+      "fields": {
+        "postId": "string (valid forum_posts document ID)",
+        "postTitle": "string (3..120)",
+        "postAuthorId": "string (uid of post author)",
+        "volunteerId": "string (uid of replying volunteer != postAuthorId)",
+        "volunteerName": "string (1..60)",
+        "volunteerArea": "string (0..160)",
+        "volunteerKycStatus": "enum(UNVERIFIED, SUBMITTED, VERIFIED)",
+        "message": "string (3..500)",
+        "privateContactNote": "string (0..120, strictly private to postAuthorId & volunteerId)",
+        "authorResponse": "string (0..400, private reply from postAuthorId back to volunteer)",
+        "status": "enum(PENDING, ACCEPTED, DECLINED, COMPLETED)",
+        "createdAt": "server timestamp",
+        "updatedAt": "server timestamp"
+      }
+    },
+    "forum_volunteers": {
+      "path": "/forum_volunteers/{volunteerUid}",
+      "access": "PII-free split collection for Community Help Forum available volunteers. Authenticated residents can read/list where available==true; Owner can create/update/delete own entry (kycStatus verified against /users/{uid}; blocked users denied); Admin full read/moderate",
+      "fields": {
+        "userId": "string (uid == volunteerUid)",
+        "displayName": "string (1..60, chosen forum display name, no PII)",
+        "area": "string (Tarapur 17 Wards + Rural)",
+        "kycStatus": "enum(UNVERIFIED, SUBMITTED, VERIFIED)",
+        "available": "boolean",
+        "updatedAt": "server timestamp"
+      }
+    },
+    "forum_reply_messages": {
+      "path": "/forum_replies/{replyId}/messages/{messageId}",
+      "access": "Private 1-on-1 chat sub-collection strictly isolated to postAuthorId & volunteerId (plus Admin). Parent Gate verifies /forum_replies/{replyId} existence, participants, and active non-terminal thread on create; immutable chat history (no client update).",
+      "fields": {
+        "senderId": "string (uid == postAuthorId or volunteerId)",
+        "senderName": "string (1..60)",
+        "text": "string (1..500)",
+        "postAuthorId": "string (denormalized from parent reply)",
+        "volunteerId": "string (denormalized from parent reply)",
+        "createdAt": "server timestamp"
       }
     }
   }

@@ -131,6 +131,7 @@ service cloud.firestore {
              (data.whatsappNumber == '' || data.whatsappNumber.matches('^[0-9]{10,15}$')) &&
              data.kycStatus is string && data.kycStatus in ['UNVERIFIED', 'SUBMITTED', 'VERIFIED'] &&
              (!('blocked' in data) || data.blocked is bool) &&
+             (!('availableVolunteer' in data) || data.availableVolunteer is bool) &&
              (!('kycFullName' in data) || (data.kycFullName is string && data.kycFullName.size() >= 2 && data.kycFullName.size() <= 80)) &&
              (!('kycIdType' in data) || isValidKycIdType(data.kycIdType)) &&
              (!('kycIdLast4' in data) || (data.kycIdLast4 is string && data.kycIdLast4.size() == 4 && data.kycIdLast4.matches('^[A-Z0-9]{4}$'))) &&
@@ -242,7 +243,7 @@ service cloud.firestore {
                        ]) &&
                        incoming().keys().hasOnly([
                          'userId', 'displayName', 'email', 'preferredArea',
-                         'whatsappNumber', 'kycStatus', 'blocked', 'kycFullName', 'kycIdType',
+                         'whatsappNumber', 'kycStatus', 'blocked', 'availableVolunteer', 'kycFullName', 'kycIdType',
                          'kycIdLast4', 'kycAadhaarLast4', 'kycPanNumber', 'kycVoterIdNumber',
                          'kycVerificationMethod', 'kycDigiLockerRef', 'kycAadhaarEsignRef',
                          'kycFullAddress', 'kycPrimarySkill', 'kycArea', 'kycDocAttached',
@@ -273,7 +274,7 @@ service cloud.firestore {
             (
               incoming().kycStatus == existing().kycStatus &&
               incoming().diff(existing()).affectedKeys().hasOnly([
-                'displayName', 'preferredArea', 'whatsappNumber', 'updatedAt'
+                'displayName', 'preferredArea', 'whatsappNumber', 'availableVolunteer', 'updatedAt'
               ])
             ) ||
             // DigiLocker / Aadhaar eSign step initiation or reference submission (never self-verified)
@@ -561,6 +562,293 @@ service cloud.firestore {
                        ]);
 
       allow delete: if isAdmin() && isValidId(noticeId);
+    }
+
+    // 7. Community Help Forum Posts (Authenticated residents only; no guest reads; no public PII)
+    function isValidForumCategory(cat) {
+      return cat is string && cat in [
+        'Medical',
+        'Errands',
+        'Lost & Found',
+        'Elderly Care',
+        'Documents',
+        'General Help',
+        'Medicine Delivery',
+        'Document & Pickup'
+      ];
+    }
+
+    function isValidForumPost(data) {
+      return isValidId(data.userId) &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60 &&
+             data.authorKycStatus is string && data.authorKycStatus in ['UNVERIFIED', 'SUBMITTED', 'VERIFIED'] &&
+             data.title is string && data.title.size() >= 3 && data.title.size() <= 120 &&
+             data.description is string && data.description.size() >= 5 && data.description.size() <= 600 &&
+             isValidForumCategory(data.category) &&
+             isValidTarapurArea(data.area) &&
+             data.urgent is bool &&
+             data.status is string && data.status in ['Pending', 'In Progress', 'Completed', 'OPEN', 'IN_PROGRESS', 'RESOLVED'] &&
+             data.visibility is string && data.visibility == 'VERIFIED_RESIDENTS' &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /forum_posts/{postId} {
+      allow get: if isValidId(postId) && isSignedIn() && (
+        isAdmin() ||
+        existing().userId == request.auth.uid ||
+        existing().visibility == 'VERIFIED_RESIDENTS'
+      );
+
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.userId == request.auth.uid ||
+        resource.data.visibility == 'VERIFIED_RESIDENTS'
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(postId) &&
+                       isValidForumPost(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status in ['Pending', 'OPEN'] &&
+                       incoming().visibility == 'VERIFIED_RESIDENTS' &&
+                       incoming().keys().hasAll([
+                         'userId', 'authorName', 'authorKycStatus', 'title', 'description',
+                         'category', 'area', 'urgent', 'status', 'visibility', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'authorName', 'authorKycStatus', 'title', 'description',
+                         'category', 'area', 'urgent', 'status', 'visibility', 'createdAt', 'updatedAt'
+                       ]) &&
+                       !isUserBlocked();
+
+      allow update: if isSignedIn() &&
+                       isValidId(postId) &&
+                       isValidForumPost(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().visibility == existing().visibility && (
+                         isAdmin() ||
+                         (
+                           !isUserBlocked() &&
+                           existing().userId == request.auth.uid &&
+                           !(existing().status in ['Completed', 'RESOLVED']) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'title', 'description', 'category', 'area', 'urgent', 'status', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isSignedIn() &&
+                       isValidId(postId) &&
+                       (isAdmin() || existing().userId == request.auth.uid);
+    }
+
+    // 8. Private Community Help Forum Replies (Strictly isolated to postAuthorId & volunteerId + Admin)
+    function isValidForumReply(data) {
+      return isValidId(data.postId) &&
+             data.postTitle is string && data.postTitle.size() >= 3 && data.postTitle.size() <= 120 &&
+             isValidId(data.postAuthorId) &&
+             isValidId(data.volunteerId) &&
+             data.volunteerName is string && data.volunteerName.size() >= 1 && data.volunteerName.size() <= 60 &&
+             data.volunteerArea is string && data.volunteerArea.size() <= 160 &&
+             data.volunteerKycStatus is string && data.volunteerKycStatus in ['UNVERIFIED', 'SUBMITTED', 'VERIFIED'] &&
+             data.message is string && data.message.size() >= 3 && data.message.size() <= 500 &&
+             data.privateContactNote is string && data.privateContactNote.size() <= 120 &&
+             data.authorResponse is string && data.authorResponse.size() <= 400 &&
+             data.status is string && data.status in ['PENDING', 'ACCEPTED', 'DECLINED', 'COMPLETED'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /forum_replies/{replyId} {
+      allow get: if isValidId(replyId) && isSignedIn() && (
+        isAdmin() ||
+        existing().volunteerId == request.auth.uid ||
+        existing().postAuthorId == request.auth.uid
+      );
+
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.volunteerId == request.auth.uid ||
+        resource.data.postAuthorId == request.auth.uid
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(replyId) &&
+                       isValidForumReply(incoming()) &&
+                       incoming().volunteerId == request.auth.uid &&
+                       incoming().volunteerId != incoming().postAuthorId &&
+                       incoming().status == 'PENDING' &&
+                       incoming().authorResponse == '' &&
+                       incoming().keys().hasAll([
+                         'postId', 'postTitle', 'postAuthorId', 'volunteerId', 'volunteerName',
+                         'volunteerArea', 'volunteerKycStatus', 'message', 'privateContactNote',
+                         'authorResponse', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'postId', 'postTitle', 'postAuthorId', 'volunteerId', 'volunteerName',
+                         'volunteerArea', 'volunteerKycStatus', 'message', 'privateContactNote',
+                         'authorResponse', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       !isUserBlocked() &&
+                       exists(/databases/$(database)/documents/forum_posts/$(incoming().postId)) &&
+                       get(/databases/$(database)/documents/forum_posts/$(incoming().postId)).data.userId == incoming().postAuthorId &&
+                       !(get(/databases/$(database)/documents/forum_posts/$(incoming().postId)).data.status in ['Completed', 'RESOLVED']);
+
+      allow update: if isSignedIn() &&
+                       isValidId(replyId) &&
+                       isValidForumReply(incoming()) &&
+                       incoming().postId == existing().postId &&
+                       incoming().postTitle == existing().postTitle &&
+                       incoming().postAuthorId == existing().postAuthorId &&
+                       incoming().volunteerId == existing().volunteerId &&
+                       incoming().volunteerName == existing().volunteerName &&
+                       incoming().createdAt == existing().createdAt && (
+                         isAdmin() ||
+                         // Action 1: Volunteer updates own pending reply message/contact note
+                         (
+                           !isUserBlocked() &&
+                           existing().volunteerId == request.auth.uid &&
+                           existing().status == 'PENDING' &&
+                           incoming().status == 'PENDING' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'message', 'privateContactNote', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action 2: Post Author sends private reply / accepts / declines / completes
+                         (
+                           !isUserBlocked() &&
+                           existing().postAuthorId == request.auth.uid &&
+                           !(existing().status in ['COMPLETED', 'DECLINED']) &&
+                           incoming().status in ['PENDING', 'ACCEPTED', 'DECLINED', 'COMPLETED'] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'authorResponse', 'status', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isSignedIn() &&
+                       isValidId(replyId) &&
+                       (
+                         isAdmin() ||
+                         existing().volunteerId == request.auth.uid ||
+                         existing().postAuthorId == request.auth.uid
+                       );
+
+      // 8b. Private 1-on-1 Chat Messages Sub-collection (/forum_replies/{replyId}/messages/{messageId})
+      function isValidForumChatMessage(data) {
+        return isValidId(data.senderId) &&
+               data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60 &&
+               data.text is string && data.text.size() >= 1 && data.text.size() <= 500 &&
+               isValidId(data.postAuthorId) &&
+               isValidId(data.volunteerId) &&
+               data.postAuthorId != data.volunteerId &&
+               (data.senderId == data.postAuthorId || data.senderId == data.volunteerId) &&
+               data.createdAt is timestamp && data.createdAt <= request.time;
+      }
+
+      match /messages/{messageId} {
+        allow get: if isValidId(replyId) && isValidId(messageId) && isSignedIn() && (
+          isAdmin() ||
+          existing().postAuthorId == request.auth.uid ||
+          existing().volunteerId == request.auth.uid
+        );
+
+        allow list: if isValidId(replyId) && isSignedIn() && (
+          isAdmin() ||
+          resource.data.postAuthorId == request.auth.uid ||
+          resource.data.volunteerId == request.auth.uid
+        );
+
+        allow create: if isSignedIn() &&
+                         isValidId(replyId) &&
+                         isValidId(messageId) &&
+                         isValidForumChatMessage(incoming()) &&
+                         incoming().senderId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'senderId', 'senderName', 'text', 'postAuthorId', 'volunteerId', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'senderId', 'senderName', 'text', 'postAuthorId', 'volunteerId', 'createdAt'
+                         ]) &&
+                         !isUserBlocked() &&
+                         exists(/databases/$(database)/documents/forum_replies/$(replyId)) &&
+                         get(/databases/$(database)/documents/forum_replies/$(replyId)).data.postAuthorId == incoming().postAuthorId &&
+                         get(/databases/$(database)/documents/forum_replies/$(replyId)).data.volunteerId == incoming().volunteerId &&
+                         !(get(/databases/$(database)/documents/forum_replies/$(replyId)).data.status in ['DECLINED', 'COMPLETED']);
+
+        allow update: if false;
+
+        allow delete: if isSignedIn() &&
+                         isValidId(replyId) &&
+                         isValidId(messageId) &&
+                         (isAdmin() || existing().senderId == request.auth.uid);
+      }
+    }
+
+    // 9. Forum Available Volunteers Directory (PII-free split collection; signed-in residents only)
+    function isValidForumVolunteer(data, targetUid) {
+      return isValidId(data.userId) &&
+             data.userId == targetUid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             isValidTarapurArea(data.area) &&
+             data.kycStatus is string && data.kycStatus in ['UNVERIFIED', 'SUBMITTED', 'VERIFIED'] &&
+             data.available is bool &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function matchesOwnerKycStatus(requestedStatus) {
+      return requestedStatus == 'UNVERIFIED' || (
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('kycStatus', 'UNVERIFIED') == requestedStatus
+      );
+    }
+
+    match /forum_volunteers/{volunteerUid} {
+      allow get: if isValidId(volunteerUid) && isSignedIn() && (
+        isAdmin() ||
+        request.auth.uid == volunteerUid ||
+        existing().available == true
+      );
+
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.userId == request.auth.uid ||
+        resource.data.available == true
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(volunteerUid) &&
+                       request.auth.uid == volunteerUid &&
+                       isValidForumVolunteer(incoming(), volunteerUid) &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'area', 'kycStatus', 'available', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'area', 'kycStatus', 'available', 'updatedAt'
+                       ]) &&
+                       !isUserBlocked() &&
+                       matchesOwnerKycStatus(incoming().kycStatus);
+
+      allow update: if isSignedIn() &&
+                       isValidId(volunteerUid) &&
+                       isValidForumVolunteer(incoming(), volunteerUid) &&
+                       incoming().userId == existing().userId && (
+                         isAdmin() ||
+                         (
+                           !isUserBlocked() &&
+                           request.auth.uid == volunteerUid &&
+                           matchesOwnerKycStatus(incoming().kycStatus) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'displayName', 'area', 'kycStatus', 'available', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isSignedIn() &&
+                       isValidId(volunteerUid) &&
+                       (isAdmin() || request.auth.uid == volunteerUid);
     }
   }
 }
