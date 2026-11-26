@@ -21,8 +21,15 @@ jobs:
           java-version: "17"
           distribution: temurin
 
-      - name: Fix missing debug keystore and Firebase config
+      - name: Fix keystore, Firebase config, and .env API key
+        env:
+          API_KEY_VAL: ${{ secrets.GEMINI_API_KEY }}
         run: |
+          if [ -n "$API_KEY_VAL" ]; then
+            echo "GEMINI_API_KEY=$API_KEY_VAL" > .env
+          else
+            echo "GEMINI_API_KEY=placeholder-key" > .env
+          fi
           if [ ! -f debug.keystore ]; then
             keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
