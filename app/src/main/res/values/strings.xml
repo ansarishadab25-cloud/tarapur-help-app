@@ -45,4 +45,12 @@
     <string name="forum_available_volunteer_label">Available Volunteer</string>
     <string name="forum_save_profile">Save</string>
     <string name="forum_private_chat_notice">Private 1-on-1 chat visible only to the requester &amp; assigned volunteer.</string>
+    <string name="sarkari_updates_tab_label">Sarkari Updates</string>
+    <string name="sarkari_updates_title">तारापुर सरकारी अपडेट्स व योजनाएं</string>
+    <string name="sarkari_updates_domain_badge">Verified .gov.in &amp; .nic.in Only</string>
+    <string name="sarkari_updates_subtitle">Google Search Grounding से तारापुर व मुंगेर क्षेत्र की ताज़ा सरकारी सूचनाएं, नोटिस और योजनाओं की जानकारी — केवल आधिकारिक .gov.in और .nic.in पोर्टल।</string>
+    <string name="sarkari_updates_fetch_btn">Fetch Live Tarapur Updates (ताज़ा अपडेट लाएं)</string>
+    <string name="sarkari_updates_search_hint">तारापुर न्यूज़ या योजना खोजें (जैसे: PM Awas, Udyami, Munger DM)...</string>
+    <string name="sarkari_updates_home_shortcut_title">Sarkari Updates • Tarapur Region</string>
+    <string name="sarkari_updates_home_shortcut_subtitle">Live Govt News &amp; Yojana • .gov.in &amp; .nic.in Only</string>
 </resources>

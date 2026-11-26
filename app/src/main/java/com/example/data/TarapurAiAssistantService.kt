@@ -601,6 +601,246 @@ class TarapurAiAssistantService {
         }
     }
 
+    /**
+     * Dedicated 'Sarkari Updates' engine using Google Search Grounding strictly for
+     * Tarapur Block / Tarapur Sub-Division / Munger District, Bihar official news & Yojana details.
+     * STRICT DOMAIN POLICY: Displays ONLY `.gov.in` and `.nic.in` government domains.
+     */
+    suspend fun fetchTarapurSarkariUpdates(): Result<TarapurSarkariUpdatesBundle> {
+        val nowMillis = System.currentTimeMillis()
+        if (!GeminiRestClient.hasConfiguredApiKey()) {
+            return Result.success(
+                TarapurSarkariUpdatesBundle(
+                    items = TarapurSarkariUpdatesCacheStore.DEFAULT_TARAPUR_GOV_NIC_ITEMS,
+                    fetchedAtMillis = nowMillis,
+                    usedLiveGoogleSearch = false
+                )
+            )
+        }
+
+        val prompt = """
+            You are the dedicated "Sarkari Updates" Google Search Grounding engine for Tarapur Block, Tarapur Sub-Division, Munger District, Bihar (PIN 813221).
+            Use live Google Search RIGHT NOW to fetch the latest official government news, Munger/Tarapur district announcements, and active Bihar & Central Yojana details for Tarapur residents.
+
+            STRICT DOMAIN RULE: Cite and use ONLY official `.gov.in` and `.nic.in` government portals (NEVER use .com, .org, .in blogs, private news sites, YouTube, or .ac.in):
+            - TARAPUR_NEWS: https://munger.nic.in/notice_category/announcements/ , https://state.bihar.gov.in/ , https://lokshikayat.bihar.gov.in/
+            - YOJANA: https://udyami.bihar.gov.in/ , https://www.7nishchay-yuvaupmission.bihar.gov.in/ , https://pmsonline.bihar.gov.in/
+            - PENSION_RATION: https://epds.bihar.gov.in/ , https://www.sspmis.bihar.gov.in/
+            - KISAN_AWAS: https://pmayg.nic.in/ , https://dbtagriculture.bihar.gov.in/
+            - LAND_RTPS: https://biharbhumi.bihar.gov.in/ , https://dlrs.bihar.gov.in/services , https://serviceonline.bihar.gov.in/
+
+            Produce 6 concise, verified updates covering Tarapur/Munger official notices and major Yojana schemes (at least 1 each for TARAPUR_NEWS, YOJANA, PENSION_RATION, KISAN_AWAS, LAND_RTPS).
+            Language: Simple Hindi with clear key English terms (e.g., Yojana, Last Date, e-KYC, DBT, Subsidy, Munger DM, Tarapur Block).
+            Never fabricate fake deadlines; if a specific date is not confirmed today, accurately summarize the active official notice/scheme status and eligibility.
+
+            Output STRICTLY one update per line in this exact pipe format (no markdown, no bullets):
+            UPDATE|TOPIC|TITLE|SUMMARY|ACTION_OR_ELIGIBILITY|BADGE|GOV_OR_NIC_URL|URGENT
+            Where:
+            - TOPIC is one of: TARAPUR_NEWS, YOJANA, PENSION_RATION, KISAN_AWAS, LAND_RTPS
+            - TITLE max 85 chars (Simple Hindi + English terms)
+            - SUMMARY max 200 chars (1-2 crisp sentences)
+            - ACTION_OR_ELIGIBILITY max 160 chars (who is eligible or exact Tarapur office/portal step)
+            - BADGE short label (e.g., "Munger NIC Notice", "Active Yojana", "e-KYC Open", "DBT Subsidy")
+            - GOV_OR_NIC_URL MUST be an official .gov.in or .nic.in URL only
+            - URGENT is true or false
+        """.trimIndent()
+
+        return try {
+            val grounded = GeminiRestClient.generateGroundedText(
+                prompt = prompt,
+                temperature = 0.2,
+                maxOutputTokens = 1450
+            )
+            val strictGovSources = OfficialDomainValidator.filterStrictGovOrNicSources(grounded.sources)
+            val parsedItems = parseTarapurSarkariUpdateLines(
+                rawText = grounded.text,
+                strictGovSources = strictGovSources
+            )
+            val finalItems = if (parsedItems.size >= 3) {
+                ensureAllSarkariTopicsPresent(parsedItems)
+            } else {
+                TarapurSarkariUpdatesCacheStore.DEFAULT_TARAPUR_GOV_NIC_ITEMS.map { base ->
+                    val matchingExtras = strictGovSources.filter { src ->
+                        !src.url.equals(base.portalUrl, ignoreCase = true) && matchesSarkariTopic(src.domain, base.topic)
+                    }
+                    base.copy(
+                        extraGovSources = OfficialDomainValidator.filterStrictGovOrNicSources(
+                            base.extraGovSources + matchingExtras
+                        ).take(4)
+                    )
+                }
+            }
+
+            Result.success(
+                TarapurSarkariUpdatesBundle(
+                    items = finalItems,
+                    fetchedAtMillis = nowMillis,
+                    usedLiveGoogleSearch = grounded.usedGoogleSearch || parsedItems.size >= 3,
+                    searchQueries = grounded.searchQueries
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Log.w(TAG, "Tarapur Sarkari Updates fetch fell back to verified .gov.in/.nic.in catalog: ${e.message}")
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * On-demand Google Search Grounding for any Tarapur region news or Bihar/Central Yojana query,
+     * strictly displaying ONLY `.gov.in` and `.nic.in` sources.
+     */
+    suspend fun searchTarapurSarkariNewsAndYojana(query: String): Result<LiveBiharSearchResult> {
+        val cleaned = query.trim()
+        if (cleaned.length < 3) {
+            return Result.failure(IllegalArgumentException("Kripya Tarapur news ya kisi sarkari yojana ka naam likhein."))
+        }
+
+        val prompt = """
+            You are the "Sarkari Updates" Google Search Grounding assistant specifically for Tarapur, Munger, Bihar (PIN 813221).
+            Search Google in real time for: "$cleaned" (Tarapur, Munger, Bihar official government update or Yojana details).
+
+            STRICT DOMAIN RULE: Use ONLY official `.gov.in` and `.nic.in` government websites (such as munger.nic.in, state.bihar.gov.in, udyami.bihar.gov.in, 7nishchay-yuvaupmission.bihar.gov.in, pmayg.nic.in, epds.bihar.gov.in, sspmis.bihar.gov.in, dbtagriculture.bihar.gov.in, biharbhumi.bihar.gov.in, dlrs.bihar.gov.in, serviceonline.bihar.gov.in, pmsonline.bihar.gov.in, lokshikayat.bihar.gov.in). NEVER cite unofficial blogs or non-government sites.
+
+            Write a crisp, helpful response in Simple Hindi with clear key English terms (3-5 short sentences/points) covering:
+            - Latest official news/status for Tarapur / Munger / Bihar
+            - Yojana benefit & eligibility (if asking about a scheme)
+            - Exact official .gov.in or .nic.in portal name to check or apply
+            Plain text only (no markdown asterisks). Never fabricate unverified dates.
+        """.trimIndent()
+
+        return try {
+            val grounded = GeminiRestClient.generateGroundedText(
+                prompt = prompt,
+                temperature = 0.2,
+                maxOutputTokens = 768
+            )
+            val strictGovSources = OfficialDomainValidator.filterStrictGovOrNicSources(grounded.sources)
+            val mergedSources = buildList {
+                addAll(strictGovSources)
+                for (curated in StrictTarapurGovCatalog.curatedGovNicSourcesForQuery(cleaned)) {
+                    if (none { it.url.equals(curated.url, ignoreCase = true) }) {
+                        add(curated)
+                    }
+                }
+            }.let { OfficialDomainValidator.filterStrictGovOrNicSources(it) }.take(6)
+
+            Result.success(
+                LiveBiharSearchResult(
+                    query = cleaned,
+                    hindiSummary = grounded.text.replace("**", "").trim(),
+                    sources = mergedSources,
+                    searchQueries = grounded.searchQueries,
+                    usedLiveGoogleSearch = grounded.usedGoogleSearch
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Log.w(TAG, "Tarapur Sarkari Updates search fallback activated: ${e.message}")
+            val curated = StrictTarapurGovCatalog.curatedGovNicSourcesForQuery(cleaned)
+            val domainsLabel = curated.joinToString(", ") { it.domain }
+            Result.success(
+                LiveBiharSearchResult(
+                    query = cleaned,
+                    hindiSummary = "\"$cleaned\" के लिए तारापुर व मुंगेर क्षेत्र की आधिकारिक सरकारी सूचनाएं केवल सत्यापित .gov.in और .nic.in पोर्टल ($domainsLabel) पर देखें। नीचे दिए गए आधिकारिक सरकारी लिंक को 1-टैप में खोलें।",
+                    sources = curated,
+                    searchQueries = emptyList(),
+                    usedLiveGoogleSearch = false
+                )
+            )
+        }
+    }
+
+    private fun parseTarapurSarkariUpdateLines(
+        rawText: String,
+        strictGovSources: List<GroundedWebSource>
+    ): List<TarapurSarkariUpdateItem> {
+        val cleaned = rawText.replace("**", "").trim()
+        val items = mutableListOf<TarapurSarkariUpdateItem>()
+        cleaned.lines().forEachIndexed { index, rawLine ->
+            val line = rawLine.trim().removePrefix("-").removePrefix("*").trim()
+            if (!line.startsWith("UPDATE|", ignoreCase = true)) return@forEachIndexed
+            val parts = line.split("|").map { it.trim() }
+            if (parts.size < 7) return@forEachIndexed
+
+            val topic = SarkariUpdateTopic.fromId(parts[1])
+            val title = parts[2].take(110).trim()
+            val summary = parts[3].take(260).trim()
+            val actionOrEligibility = parts[4].take(200).trim()
+            val badge = parts[5].take(38).ifBlank { "Official .gov.in" }
+            val rawUrl = parts[6]
+            val isUrgent = parts.getOrNull(7)?.equals("true", ignoreCase = true) == true
+            if (title.length < 4 || summary.length < 10) return@forEachIndexed
+
+            val safePortal = if (OfficialDomainValidator.isStrictGovOrNicUrl(rawUrl)) {
+                val host = OfficialDomainValidator.extractHost(rawUrl)
+                val catalog = StrictTarapurGovCatalog.VERIFIED_GOV_NIC_PORTALS.firstOrNull {
+                    host == it.domain || host.endsWith(".${it.domain}")
+                }
+                StrictGovPortalMeta(
+                    domain = host,
+                    label = catalog?.label ?: host,
+                    hindiPurpose = catalog?.hindiPurpose ?: "",
+                    url = rawUrl,
+                    topic = topic
+                )
+            } else {
+                StrictTarapurGovCatalog.matchStrictGovPortalByHint("$title $summary $rawUrl", topic)
+            }
+
+            // Double-verify final URL is strictly .gov.in or .nic.in
+            if (!OfficialDomainValidator.isStrictGovOrNicUrl(safePortal.url)) return@forEachIndexed
+
+            val extraSources = strictGovSources.filter { src ->
+                !src.url.equals(safePortal.url, ignoreCase = true) && matchesSarkariTopic(src.domain, topic)
+            }.take(3)
+
+            items.add(
+                TarapurSarkariUpdateItem(
+                    id = "tarapur_gov_${topic.id}_$index",
+                    topic = topic,
+                    titleHindi = title,
+                    summaryHindi = summary,
+                    eligibilityOrAction = actionOrEligibility,
+                    statusBadge = badge,
+                    portalName = safePortal.label,
+                    portalDomain = safePortal.domain,
+                    portalUrl = safePortal.url,
+                    extraGovSources = OfficialDomainValidator.filterStrictGovOrNicSources(extraSources),
+                    isUrgent = isUrgent
+                )
+            )
+        }
+        return items
+    }
+
+    private fun ensureAllSarkariTopicsPresent(
+        parsed: List<TarapurSarkariUpdateItem>
+    ): List<TarapurSarkariUpdateItem> {
+        val result = parsed.toMutableList()
+        val presentTopics = parsed.map { it.topic }.toSet()
+        TarapurSarkariUpdatesCacheStore.DEFAULT_TARAPUR_GOV_NIC_ITEMS.forEach { fallback ->
+            if (fallback.topic !in presentTopics) {
+                result.add(fallback)
+            }
+        }
+        return result
+    }
+
+    private fun matchesSarkariTopic(domain: String, topic: SarkariUpdateTopic): Boolean {
+        val d = domain.lowercase()
+        return when (topic) {
+            SarkariUpdateTopic.ALL -> OfficialDomainValidator.isStrictGovOrNicHost(d)
+            SarkariUpdateTopic.TARAPUR_NEWS -> "munger.nic" in d || "state.bihar.gov" in d || "lokshikayat" in d
+            SarkariUpdateTopic.YOJANA -> "udyami" in d || "7nishchay" in d || "pmsonline" in d || "medhasoft" in d
+            SarkariUpdateTopic.PENSION_RATION -> "epds" in d || "sspmis" in d
+            SarkariUpdateTopic.KISAN_AWAS -> "pmayg" in d || "dbtagriculture" in d || "pmkisan" in d
+            SarkariUpdateTopic.LAND_RTPS -> "biharbhumi" in d || "dlrs" in d || "serviceonline" in d || "bhuabhilekh" in d || "parimarjan" in d
+        }
+    }
+
     private fun parseGroundedAssistantLines(
         cleanedQuery: String,
         safeWard: String,

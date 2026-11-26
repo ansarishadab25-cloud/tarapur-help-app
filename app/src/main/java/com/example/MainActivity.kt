@@ -49,6 +49,7 @@ import com.example.data.LiveOfficialUpdatesCacheStore
 import com.example.data.TarapurConstants
 import com.example.data.TarapurMapCategory
 import com.example.data.TarapurRepository
+import com.example.data.TarapurSarkariUpdatesCacheStore
 import com.example.data.ThemePreferences
 import com.example.data.cache.AiQueryCacheDatabase
 import com.example.data.cache.AiQueryCacheRepository
@@ -303,6 +304,7 @@ private fun TarapurMainShell(
                     repository = TarapurRepository(db),
                     aiQueryCacheRepository = AiQueryCacheRepository(aiCacheDao),
                     liveUpdatesCacheStore = LiveOfficialUpdatesCacheStore(app),
+                    tarapurSarkariUpdatesCacheStore = TarapurSarkariUpdatesCacheStore(app),
                     currentUserId = currentUserId,
                     authDisplayName = authDisplayName,
                     authEmail = authEmail
@@ -355,6 +357,7 @@ private fun TarapurMainShell(
     val liveBiharNotices by viewModel.liveBiharNotices.collectAsStateWithLifecycle()
     val liveBiharSearchState by viewModel.liveBiharSearchState.collectAsStateWithLifecycle()
     val autoLiveUpdatesState by viewModel.autoLiveUpdatesState.collectAsStateWithLifecycle()
+    val tarapurSarkariUpdatesState by viewModel.tarapurSarkariUpdatesState.collectAsStateWithLifecycle()
     val offlineGuideState by offlineGuideViewModel.uiState.collectAsStateWithLifecycle()
 
     // Auto-load official live updates on app start / reconnect (respects 6-hour local cache)
@@ -852,6 +855,22 @@ private fun TarapurMainShell(
                             liveBiharSearchState = liveBiharSearchState,
                             onRunLiveBiharSearch = viewModel::searchLatestBiharUpdatesWithGoogleGrounding,
                             onClearLiveBiharSearch = viewModel::resetLiveBiharSearch,
+                            tarapurSarkariUpdatesState = tarapurSarkariUpdatesState,
+                            onAutoLoadTarapurSarkariUpdates = {
+                                viewModel.ensureTarapurSarkariUpdatesLoaded(
+                                    isOnline = offlineGuideState.isOnline,
+                                    forceRefresh = false
+                                )
+                            },
+                            onForceRefreshTarapurSarkariUpdates = {
+                                viewModel.ensureTarapurSarkariUpdatesLoaded(
+                                    isOnline = offlineGuideState.isOnline,
+                                    forceRefresh = true
+                                )
+                            },
+                            onSelectTarapurSarkariTopic = viewModel::selectTarapurSarkariTopic,
+                            onSearchTarapurSarkariUpdates = viewModel::searchTarapurSarkariUpdates,
+                            onClearTarapurSarkariSearch = viewModel::clearTarapurSarkariSearch,
                             liveBiharNotices = liveBiharNotices,
                             isGuest = isGuest,
                             userProfile = userProfile,

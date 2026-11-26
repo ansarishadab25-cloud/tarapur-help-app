@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,6 +62,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.data.BiharNoticeAlert
 import com.example.data.SarkariSevaData
+import com.example.data.SarkariUpdateTopic
 import com.example.data.ShikayatTarget
 import com.example.data.TarapurConstants
 import com.example.data.TarapurMapCategory
@@ -73,6 +75,7 @@ import com.example.ui.LiveBiharSearchUiState
 import com.example.ui.OfflineGuideSection
 import com.example.ui.OfflineGuideUiState
 import com.example.ui.SpeechRecognitionViewModel
+import com.example.ui.TarapurSarkariUpdatesUiState
 import com.example.ui.components.SmartShikayatModal
 import com.example.ui.components.TarapurAiAssistantCard
 import com.example.ui.theme.BrightLimeGreen
@@ -100,6 +103,12 @@ fun SarkariSevaScreen(
     liveBiharSearchState: LiveBiharSearchUiState = LiveBiharSearchUiState.Idle,
     onRunLiveBiharSearch: (String) -> Unit = {},
     onClearLiveBiharSearch: () -> Unit = {},
+    tarapurSarkariUpdatesState: TarapurSarkariUpdatesUiState = TarapurSarkariUpdatesUiState(),
+    onAutoLoadTarapurSarkariUpdates: () -> Unit = {},
+    onForceRefreshTarapurSarkariUpdates: () -> Unit = {},
+    onSelectTarapurSarkariTopic: (SarkariUpdateTopic) -> Unit = {},
+    onSearchTarapurSarkariUpdates: (String) -> Unit = {},
+    onClearTarapurSarkariSearch: () -> Unit = {},
     liveBiharNotices: List<BiharNoticeAlert> = emptyList(),
     isGuest: Boolean,
     userProfile: UserProfile?,
@@ -164,19 +173,20 @@ fun SarkariSevaScreen(
     val resolvedDefaultWard = userProfile?.preferredArea?.takeIf { it.isNotBlank() }
         ?: TarapurConstants.AREAS.first()
 
-    val subTabs = listOf(
-        "आवश्यक सेवाएँ",
-        "Nagar Panchayat",
-        "Jameen",
-        "Block / RTPS",
-        "SDM / DM",
-        "Offline Guide",
-        "ID / PAN / Passport",
-        "Form & Print (A4)",
-        "Education & Welfare",
-        "ताज़ा अपडेट्स",
-        "सड़क सेवा",
-        "बैंक / पोस्ट / वाहन"
+    val subTabItems = listOf(
+        0 to "आवश्यक सेवाएँ",
+        12 to stringResource(R.string.sarkari_updates_tab_label),
+        1 to "Nagar Panchayat",
+        2 to "Jameen",
+        3 to "Block / RTPS",
+        4 to "SDM / DM",
+        5 to "Offline Guide",
+        6 to "ID / PAN / Passport",
+        7 to "Form & Print (A4)",
+        8 to "Education & Welfare",
+        9 to "ताज़ा अपडेट्स",
+        10 to "सड़क सेवा",
+        11 to "बैंक / पोस्ट / वाहन"
     )
 
     LaunchedEffect(selectedSubTab) {
@@ -357,35 +367,46 @@ fun SarkariSevaScreen(
 
                 Spacer(Modifier.height(14.dp))
 
-                // 6 Sub-Tab Pills
+                // Sub-Tab Pills (Sarkari Updates shown prominently right after Essentials)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    subTabs.forEachIndexed { index, label ->
-                        val selected = selectedSubTab == index
+                    subTabItems.forEach { (tabIndex, label) ->
+                        val selected = selectedSubTab == tabIndex
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(if (selected) BrightLimeGreen else ForestCardDark)
                                 .border(
                                     width = 1.dp,
-                                    color = if (selected) BrightLimeGreen else ForestElevated,
+                                    color = if (selected) BrightLimeGreen else if (tabIndex == 12) BrightLimeGreen.copy(alpha = 0.5f) else ForestElevated,
                                     shape = RoundedCornerShape(14.dp)
                                 )
-                                .clickable { onSelectSubTab(index) }
+                                .clickable { onSelectSubTab(tabIndex) }
                                 .padding(horizontal = 14.dp, vertical = 10.dp)
-                                .testTag("sarkari_subtab_$index"),
+                                .testTag("sarkari_subtab_$tabIndex"),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (selected) DeepForestGreen else PureWhite
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (tabIndex == 12) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Verified,
+                                        contentDescription = "Verified .gov.in & .nic.in updates",
+                                        tint = if (selected) DeepForestGreen else BrightLimeGreen,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(Modifier.width(5.dp))
+                                }
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (selected) DeepForestGreen else PureWhite
+                                )
+                            }
                         }
                     }
                 }
@@ -548,6 +569,28 @@ fun SarkariSevaScreen(
                                 onSelectSubTab(7)
                                 scope.launch { listState.animateScrollToItem(1) }
                             }
+                        )
+                        11 -> BanksPostVahanHubSection(
+                            onOpenPrintableForm = { templateId, subTypeIdx ->
+                                pendingFormTemplateId = templateId
+                                pendingFormSubTypeIndex = subTypeIdx
+                                onSelectSubTab(7)
+                                scope.launch { listState.animateScrollToItem(1) }
+                            },
+                            onShowMessage = onShowMessage
+                        )
+                        12 -> SarkariUpdatesSection(
+                            state = tarapurSarkariUpdatesState,
+                            isOnline = offlineGuideState.isOnline,
+                            isSpeaking = speechUiState.isSpeaking,
+                            onAutoLoad = onAutoLoadTarapurSarkariUpdates,
+                            onForceRefresh = onForceRefreshTarapurSarkariUpdates,
+                            onSelectTopic = onSelectTarapurSarkariTopic,
+                            onSearchQuery = onSearchTarapurSarkariUpdates,
+                            onClearSearch = onClearTarapurSarkariSearch,
+                            onSpeakText = { speechViewModel.speakText(it) },
+                            onStopSpeaking = { speechViewModel.stopSpeaking() },
+                            onShowMessage = onShowMessage
                         )
                         else -> BanksPostVahanHubSection(
                             onOpenPrintableForm = { templateId, subTypeIdx ->

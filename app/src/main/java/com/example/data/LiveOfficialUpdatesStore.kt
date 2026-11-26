@@ -166,6 +166,24 @@ object OfficialDomainValidator {
             h.endsWith(".tarapurnagarpanchayat.in")
     }
 
+    /**
+     * Ultra-strict government portal validator: allows ONLY `.gov.in` or `.nic.in` domains.
+     * Rejects `.ac.in`, `.in`, `.com`, `.org`, blogs, private news sites, and social networks.
+     */
+    fun isStrictGovOrNicHost(host: String): Boolean {
+        val h = host.trim().lowercase(Locale.ROOT).removePrefix("www.")
+        if (h.isBlank() || "." !in h) return false
+        if (BLOCKED_THIRD_PARTY_HINTS.any { it in h }) return false
+        return h.endsWith(".gov.in") || h.endsWith(".nic.in")
+    }
+
+    fun isStrictGovOrNicUrl(rawUrl: String): Boolean {
+        val trimmed = rawUrl.trim()
+        if (!(trimmed.startsWith("https://") || trimmed.startsWith("http://"))) return false
+        val host = extractHost(trimmed)
+        return isStrictGovOrNicHost(host)
+    }
+
     fun isStrictOfficialUrl(rawUrl: String): Boolean {
         val trimmed = rawUrl.trim()
         if (!(trimmed.startsWith("https://") || trimmed.startsWith("http://"))) return false
@@ -223,6 +241,20 @@ object OfficialDomainValidator {
             val host = extractHost(src.url)
             if (!seen.add(src.url.lowercase(Locale.ROOT))) return@mapNotNull null
             src.copy(domain = host.ifBlank { src.domain }, isOfficialGovt = true)
+        }
+    }
+
+    /**
+     * Filters grounded web sources so ONLY official `.gov.in` and `.nic.in` URLs survive.
+     */
+    fun filterStrictGovOrNicSources(sources: List<GroundedWebSource>): List<GroundedWebSource> {
+        val seen = LinkedHashSet<String>()
+        return sources.mapNotNull { src ->
+            if (!isStrictGovOrNicUrl(src.url)) return@mapNotNull null
+            val host = extractHost(src.url)
+            if (!isStrictGovOrNicHost(host)) return@mapNotNull null
+            if (!seen.add(src.url.lowercase(Locale.ROOT))) return@mapNotNull null
+            src.copy(domain = host, isOfficialGovt = true)
         }
     }
 

@@ -17,12 +17,16 @@ import com.example.data.HelperApplication
 import com.example.data.LiveBiharSearchResult
 import com.example.data.LiveOfficialUpdateItem
 import com.example.data.LiveOfficialUpdatesCacheStore
+import com.example.data.SarkariUpdateTopic
 import com.example.data.ShikayatAiService
 import com.example.data.SupportUpiSettings
 import com.example.data.TarapurAiAssistantResult
 import com.example.data.TarapurAiAssistantService
 import com.example.data.TarapurConstants
 import com.example.data.TarapurRepository
+import com.example.data.TarapurSarkariUpdateItem
+import com.example.data.TarapurSarkariUpdatesBundle
+import com.example.data.TarapurSarkariUpdatesCacheStore
 import com.example.data.UserProfile
 import com.example.data.cache.AiQueryCacheEntity
 import com.example.data.cache.AiQueryCacheRepository
@@ -87,6 +91,19 @@ data class AutoLiveUpdatesUiState(
     val statusNote: String? = null
 )
 
+data class TarapurSarkariUpdatesUiState(
+    val items: List<TarapurSarkariUpdateItem> = TarapurSarkariUpdatesCacheStore.DEFAULT_TARAPUR_GOV_NIC_ITEMS,
+    val selectedTopic: SarkariUpdateTopic = SarkariUpdateTopic.ALL,
+    val customSearchState: LiveBiharSearchUiState = LiveBiharSearchUiState.Idle,
+    val lastUpdatedLabel: String = "Verified .gov.in / .nic.in",
+    val fetchedAtMillis: Long = 0L,
+    val isRefreshing: Boolean = false,
+    val isFromCache: Boolean = false,
+    val usedLiveGoogleSearch: Boolean = false,
+    val isOfflineFallback: Boolean = false,
+    val statusNote: String? = null
+)
+
 enum class MainTab {
     HOME,
     FORUM,
@@ -117,6 +134,7 @@ class TarapurViewModel(
     private val repository: TarapurRepository,
     private val aiQueryCacheRepository: AiQueryCacheRepository? = null,
     private val liveUpdatesCacheStore: LiveOfficialUpdatesCacheStore? = null,
+    private val tarapurSarkariUpdatesCacheStore: TarapurSarkariUpdatesCacheStore? = null,
     val currentUserId: String?,
     val authDisplayName: String,
     val authEmail: String
@@ -230,6 +248,13 @@ class TarapurViewModel(
     private var cachedLiveUpdatesBundle: CachedLiveUpdatesBundle? = null
     private var hasLoadedLocalLiveCache: Boolean = false
     private var autoLiveUpdatesJob: Job? = null
+
+    private val _tarapurSarkariUpdatesState = MutableStateFlow(TarapurSarkariUpdatesUiState())
+    val tarapurSarkariUpdatesState: StateFlow<TarapurSarkariUpdatesUiState> = _tarapurSarkariUpdatesState.asStateFlow()
+    private var cachedTarapurSarkariBundle: TarapurSarkariUpdatesBundle? = null
+    private var hasLoadedTarapurSarkariCache: Boolean = false
+    private var tarapurSarkariUpdatesJob: Job? = null
+    private var tarapurSarkariSearchJob: Job? = null
 
     private val aiExceptionHandler = CoroutineExceptionHandler { _, throwable ->
         Log.e(TAG, "Uncaught AI coroutine error safely contained", throwable)
@@ -630,7 +655,7 @@ class TarapurViewModel(
     }
 
     fun selectSarkariSubTab(index: Int) {
-        val clamped = index.coerceIn(0, 11)
+        val clamped = index.coerceIn(0, 12)
         val target = NavEntry(
             tab = _selectedTab.value,
             sarkariSubTab = clamped,
@@ -646,7 +671,7 @@ class TarapurViewModel(
     }
 
     fun openSarkariSection(subTab: Int) {
-        val clamped = subTab.coerceIn(0, 11)
+        val clamped = subTab.coerceIn(0, 12)
         val target = NavEntry(
             tab = MainTab.SARKARI_SEVA,
             sarkariSubTab = clamped,
@@ -740,10 +765,10 @@ class TarapurViewModel(
                 } else {
                     val noticesResult = repository.refreshActiveBiharNoticesFromServer()
                     runCatching { onRefreshOfflineGuide() }
-                    if (_sarkariSubTab.value == 9) {
-                        ensureAutoLiveUpdatesLoaded(isOnline = true, forceRefresh = true)
-                    } else {
-                        ensureAutoLiveUpdatesLoaded(isOnline = true, forceRefresh = false)
+                    when (_sarkariSubTab.value) {
+                        9 -> ensureAutoLiveUpdatesLoaded(isOnline = true, forceRefresh = true)
+                        12 -> ensureTarapurSarkariUpdatesLoaded(isOnline = true, forceRefresh = true)
+                        else -> ensureAutoLiveUpdatesLoaded(isOnline = true, forceRefresh = false)
                     }
                     noticesResult.onSuccess { freshNotices ->
                         _manualRefreshedNotices.value = freshNotices
@@ -1341,6 +1366,161 @@ class TarapurViewModel(
     fun resetLiveBiharSearch() {
         liveBiharSearchJob?.cancel()
         _liveBiharSearchState.value = LiveBiharSearchUiState.Idle
+    }
+
+    fun selectTarapurSarkariTopic(topic: SarkariUpdateTopic) {
+        _tarapurSarkariUpdatesState.value = _tarapurSarkariUpdatesState.value.copy(selectedTopic = topic)
+    }
+
+    fun ensureTarapurSarkariUpdatesLoaded(isOnline: Boolean, forceRefresh: Boolean = false) {
+        if (_tarapurSarkariUpdatesState.value.isRefreshing && !forceRefresh) return
+        if (forceRefresh) {
+            tarapurSarkariUpdatesJob?.cancel()
+        } else if (tarapurSarkariUpdatesJob?.isActive == true) {
+            return
+        }
+
+        tarapurSarkariUpdatesJob = viewModelScope.launch(aiExceptionHandler) {
+            if (!hasLoadedTarapurSarkariCache) {
+                val saved = tarapurSarkariUpdatesCacheStore?.loadCachedBundle()
+                hasLoadedTarapurSarkariCache = true
+                if (saved != null && saved.items.isNotEmpty()) {
+                    cachedTarapurSarkariBundle = saved
+                    _tarapurSarkariUpdatesState.value = _tarapurSarkariUpdatesState.value.copy(
+                        items = saved.items,
+                        lastUpdatedLabel = saved.formattedLastUpdatedTime(),
+                        fetchedAtMillis = saved.fetchedAtMillis,
+                        isRefreshing = false,
+                        isFromCache = true,
+                        usedLiveGoogleSearch = saved.usedLiveGoogleSearch,
+                        isOfflineFallback = !isOnline
+                    )
+                }
+            }
+
+            val existing = cachedTarapurSarkariBundle
+            if (!forceRefresh && existing != null && existing.isFresh()) {
+                _tarapurSarkariUpdatesState.value = _tarapurSarkariUpdatesState.value.copy(
+                    items = existing.items,
+                    lastUpdatedLabel = existing.formattedLastUpdatedTime(),
+                    fetchedAtMillis = existing.fetchedAtMillis,
+                    isRefreshing = false,
+                    isFromCache = true,
+                    usedLiveGoogleSearch = existing.usedLiveGoogleSearch,
+                    isOfflineFallback = !isOnline,
+                    statusNote = null
+                )
+                return@launch
+            }
+
+            if (!isOnline) {
+                val offlineItems = existing?.items?.takeIf { it.isNotEmpty() }
+                    ?: TarapurSarkariUpdatesCacheStore.DEFAULT_TARAPUR_GOV_NIC_ITEMS
+                _tarapurSarkariUpdatesState.value = _tarapurSarkariUpdatesState.value.copy(
+                    items = offlineItems,
+                    lastUpdatedLabel = existing?.formattedLastUpdatedTime() ?: "Offline .gov.in / .nic.in",
+                    fetchedAtMillis = existing?.fetchedAtMillis ?: 0L,
+                    isRefreshing = false,
+                    isFromCache = existing != null,
+                    isOfflineFallback = true,
+                    statusNote = "इंटरनेट उपलब्ध नहीं है — सेव किए गए तारापुर सरकारी अपडेट्स व .gov.in / .nic.in पोर्टल नीचे उपलब्ध हैं।"
+                )
+                if (forceRefresh) {
+                    _snackbarMessages.tryEmit("Offline mode: सेव किए गए .gov.in / .nic.in अपडेट्स दिख रहे हैं।")
+                }
+                return@launch
+            }
+
+            _tarapurSarkariUpdatesState.value = _tarapurSarkariUpdatesState.value.copy(
+                isRefreshing = true,
+                isOfflineFallback = false,
+                statusNote = null
+            )
+
+            val res = tarapurAiAssistantService.fetchTarapurSarkariUpdates()
+            res.onSuccess { freshBundle ->
+                cachedTarapurSarkariBundle = freshBundle
+                tarapurSarkariUpdatesCacheStore?.saveBundle(freshBundle)
+                _tarapurSarkariUpdatesState.value = _tarapurSarkariUpdatesState.value.copy(
+                    items = freshBundle.items,
+                    lastUpdatedLabel = freshBundle.formattedLastUpdatedTime(),
+                    fetchedAtMillis = freshBundle.fetchedAtMillis,
+                    isRefreshing = false,
+                    isFromCache = false,
+                    usedLiveGoogleSearch = freshBundle.usedLiveGoogleSearch,
+                    isOfflineFallback = false,
+                    statusNote = if (freshBundle.usedLiveGoogleSearch) {
+                        null
+                    } else {
+                        "Verified .gov.in & .nic.in पोर्टल सक्रिय हैं — लाइव Google Search Grounding के लिए GEMINI_API_KEY कॉन्फ़िगर करें।"
+                    }
+                )
+                if (forceRefresh) {
+                    _snackbarMessages.tryEmit(
+                        if (freshBundle.usedLiveGoogleSearch) {
+                            "तारापुर के ताज़ा .gov.in व .nic.in सरकारी अपडेट्स लोड हो गए!"
+                        } else {
+                            "सत्यापित .gov.in व .nic.in तारापुर सरकारी पोर्टल अपडेट हो गए!"
+                        }
+                    )
+                }
+            }.onFailure { err ->
+                val fallbackItems = existing?.items?.takeIf { it.isNotEmpty() }
+                    ?: TarapurSarkariUpdatesCacheStore.DEFAULT_TARAPUR_GOV_NIC_ITEMS
+                _tarapurSarkariUpdatesState.value = _tarapurSarkariUpdatesState.value.copy(
+                    items = fallbackItems,
+                    lastUpdatedLabel = existing?.formattedLastUpdatedTime() ?: "Verified .gov.in / .nic.in",
+                    isRefreshing = false,
+                    isFromCache = existing != null,
+                    isOfflineFallback = true,
+                    statusNote = "लाइव सर्च में अस्थायी समस्या आई — सत्यापित .gov.in व .nic.in अपडेट्स नीचे उपलब्ध हैं।"
+                )
+                if (forceRefresh) {
+                    _snackbarMessages.tryEmit(err.message ?: "ताज़ा सरकारी अपडेट लाने में समस्या आई।")
+                }
+            }
+        }
+    }
+
+    fun searchTarapurSarkariUpdates(query: String) {
+        val cleaned = query.trim()
+        if (cleaned.length < 3) return
+        tarapurSarkariSearchJob?.cancel()
+        tarapurSarkariSearchJob = viewModelScope.launch(aiExceptionHandler) {
+            _tarapurSarkariUpdatesState.value = _tarapurSarkariUpdatesState.value.copy(
+                customSearchState = LiveBiharSearchUiState.Loading
+            )
+            try {
+                val res = tarapurAiAssistantService.searchTarapurSarkariNewsAndYojana(cleaned)
+                res.onSuccess { liveResult ->
+                    _tarapurSarkariUpdatesState.value = _tarapurSarkariUpdatesState.value.copy(
+                        customSearchState = LiveBiharSearchUiState.Success(liveResult)
+                    )
+                }.onFailure { err ->
+                    _tarapurSarkariUpdatesState.value = _tarapurSarkariUpdatesState.value.copy(
+                        customSearchState = LiveBiharSearchUiState.Error(
+                            err.message ?: "तारापुर सरकारी अपडेट खोजने में समस्या आई।"
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Log.e(TAG, "Tarapur Sarkari Updates search error", t)
+                _tarapurSarkariUpdatesState.value = _tarapurSarkariUpdatesState.value.copy(
+                    customSearchState = LiveBiharSearchUiState.Error(
+                        "सरकारी अपडेट खोजने में अस्थायी समस्या आई। कृपया दोबारा प्रयास करें।"
+                    )
+                )
+            }
+        }
+    }
+
+    fun clearTarapurSarkariSearch() {
+        tarapurSarkariSearchJob?.cancel()
+        _tarapurSarkariUpdatesState.value = _tarapurSarkariUpdatesState.value.copy(
+            customSearchState = LiveBiharSearchUiState.Idle
+        )
     }
 
     fun askTarapurAiAssistant(query: String, forceRefresh: Boolean = false) {
