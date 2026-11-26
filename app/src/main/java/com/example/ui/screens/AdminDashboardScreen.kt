@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Assignment
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FilterList
@@ -65,6 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.BiharNoticeAlert
 import com.example.data.TarapurConstants
 import com.example.ui.AdminViewModel
 import com.example.ui.components.WardPickerBottomSheet
@@ -86,13 +88,57 @@ fun AdminDashboardScreen(
     val selectedTab by adminViewModel.selectedTab.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var showWardFilterSheet by remember { mutableStateOf(false) }
+    var showNoticeEditor by remember { mutableStateOf(false) }
+    var editingNotice by remember { mutableStateOf<BiharNoticeAlert?>(null) }
 
-    BackHandler(onBack = onBack)
+    BackHandler {
+        when {
+            showNoticeEditor -> {
+                showNoticeEditor = false
+                editingNotice = null
+            }
+            showWardFilterSheet -> {
+                showWardFilterSheet = false
+            }
+            selectedTab != 0 -> {
+                adminViewModel.selectTab(0)
+            }
+            else -> onBack()
+        }
+    }
 
     LaunchedEffect(adminViewModel) {
         adminViewModel.messages.collect { msg ->
             snackbarHostState.showSnackbar(msg)
         }
+    }
+
+    if (showNoticeEditor) {
+        AdminBiharNoticeEditorDialog(
+            existingNotice = editingNotice,
+            isBusy = state.isBusy,
+            onDismiss = {
+                showNoticeEditor = false
+                editingNotice = null
+            },
+            onSave = { noticeId, title, summary, category, deadlineText, officialUrl, urgent, pinned, active ->
+                adminViewModel.saveBiharNotice(
+                    noticeId = noticeId,
+                    title = title,
+                    summary = summary,
+                    category = category,
+                    deadlineText = deadlineText,
+                    officialUrl = officialUrl,
+                    urgent = urgent,
+                    pinned = pinned,
+                    active = active,
+                    onSaved = {
+                        showNoticeEditor = false
+                        editingNotice = null
+                    }
+                )
+            }
+        )
     }
 
     if (showWardFilterSheet) {
@@ -114,7 +160,8 @@ fun AdminDashboardScreen(
         "Applications (${state.applications.size})",
         "Shikayatein (${state.complaints.size})",
         "Users (${state.users.size})",
-        "Support UPI"
+        "Support UPI",
+        "Notices (${state.biharNotices.size})"
     )
 
     Scaffold(
@@ -292,6 +339,13 @@ fun AdminDashboardScreen(
                                 label = "Verified Helpers",
                                 highlight = false,
                                 onClick = { adminViewModel.selectTab(4) }
+                            )
+                            AdminSummaryStatChip(
+                                icon = Icons.Filled.Campaign,
+                                count = state.biharNotices.size,
+                                label = "Live Notices",
+                                highlight = state.biharNotices.any { it.pinned && it.active },
+                                onClick = { adminViewModel.selectTab(6) }
                             )
                         }
                     }
@@ -527,13 +581,52 @@ fun AdminDashboardScreen(
                             }
 
                             // Tab 6: Support UPI Settings
-                            else -> {
+                            5 -> {
                                 item {
                                     AdminSupportSettingsCard(
                                         currentSettings = state.supportUpiSettings,
                                         isBusy = state.isBusy,
                                         onSaveSettings = adminViewModel::saveSupportUpiSettings
                                     )
+                                }
+                            }
+
+                            // Tab 7: Live Bihar & Tarapur Notice Alerts (Firestore CRUD + Pin)
+                            else -> {
+                                item {
+                                    AdminBiharNoticesHeaderCard(
+                                        noticeCount = state.biharNotices.size,
+                                        pinnedCount = state.biharNotices.count { it.pinned && it.active },
+                                        isBusy = state.isBusy,
+                                        onAddNewNotice = {
+                                            editingNotice = null
+                                            showNoticeEditor = true
+                                        }
+                                    )
+                                }
+
+                                if (state.biharNotices.isEmpty()) {
+                                    item {
+                                        AdminEmptyCard(
+                                            icon = Icons.Filled.Campaign,
+                                            title = "Abhi koi custom live notice nahi hai",
+                                            subtitle = "Upar 'Add Live Notice Alert' dabakar naya Bihar/Tarapur alert publish ya pin karein."
+                                        )
+                                    }
+                                } else {
+                                    items(state.biharNotices, key = { it.id }) { notice ->
+                                        AdminBiharNoticeItemCard(
+                                            notice = notice,
+                                            isBusy = state.isBusy,
+                                            onEdit = {
+                                                editingNotice = notice
+                                                showNoticeEditor = true
+                                            },
+                                            onTogglePin = { adminViewModel.toggleBiharNoticePinned(notice) },
+                                            onToggleActive = { adminViewModel.toggleBiharNoticeActive(notice) },
+                                            onDelete = { adminViewModel.deleteBiharNotice(notice.id) }
+                                        )
+                                    }
                                 }
                             }
                         }

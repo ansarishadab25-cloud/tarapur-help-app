@@ -22,4 +22,16 @@
     <string name="action_sign_out">Sign Out</string>
     <string name="action_apply_helper">Apply as Helper</string>
     <string name="action_whatsapp">WhatsApp</string>
+    <string name="action_sos_emergency">SOS</string>
+    <string name="action_scan_qr">Scan QR</string>
+    <string name="category_service_all">All</string>
+    <string name="category_service_health">Health</string>
+    <string name="category_service_documents">Documents</string>
+    <string name="category_service_local_help">Local Help</string>
+    <string name="category_service_government">Government</string>
+    <string name="action_tarapur_map">Tarapur Map</string>
+    <string name="tarapur_map_title">Tarapur Essential Services Map</string>
+    <string name="action_live_voice">Voice Chat (बोलकर बात करें)</string>
+    <string name="live_voice_title">बोलकर बात करें (Live Voice)</string>
+    <string name="live_search_grounding_title">Live Google Search — आज के बिहार अपडेट्स</string>
 </resources>

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,9 +23,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Assignment
 import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Edit
@@ -33,12 +37,15 @@ import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.VolunteerActivism
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -57,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.AppThemeMode
 import com.example.data.TarapurConstants
 import com.example.data.UserProfile
 import com.example.ui.components.VerificationStepBadge
@@ -71,13 +79,20 @@ import com.example.ui.theme.PureWhite
 @Composable
 fun ProfileScreen(
     isGuest: Boolean,
+    onNavigateBack: () -> Unit = {},
     profile: UserProfile?,
     authDisplayName: String,
     authEmail: String,
     tasksPostedCount: Int,
     tasksHelpedCount: Int,
+    themeMode: AppThemeMode = AppThemeMode.LIGHT,
     isDarkMode: Boolean,
+    useDynamicColor: Boolean = false,
+    onSelectThemeMode: (AppThemeMode) -> Unit = {},
     onToggleDarkMode: (Boolean) -> Unit,
+    onToggleDynamicColor: (Boolean) -> Unit = {},
+    voiceSettingsSummary: String = "हिन्दी (भारत) • Speed 0.95x",
+    onOpenAiVoiceSettings: () -> Unit = {},
     showSupportCard: Boolean,
     onOpenSupportModal: () -> Unit,
     onOpenLoginModal: () -> Unit,
@@ -125,19 +140,42 @@ fun ProfileScreen(
                             .statusBarsPadding()
                             .padding(horizontal = 20.dp, vertical = 24.dp)
                     ) {
-                        Text(
-                            text = "Guest Mode",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = BrightLimeGreen,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.testTag("profile_guest_title")
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "Tarapur Help & Seva • Munger, Bihar 813221",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = PureWhite.copy(alpha = 0.82f)
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = onNavigateBack,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(ForestElevated)
+                                    .testTag("profile_back_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Go back",
+                                    tint = BrightLimeGreen,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Guest Mode",
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = BrightLimeGreen,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.testTag("profile_guest_title")
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "Tarapur Help & Seva • Munger, Bihar 813221",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = PureWhite.copy(alpha = 0.82f)
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -195,8 +233,20 @@ fun ProfileScreen(
 
                 item {
                     AppearanceThemeCard(
+                        themeMode = themeMode,
                         isDarkMode = isDarkMode,
+                        useDynamicColor = useDynamicColor,
+                        onSelectThemeMode = onSelectThemeMode,
                         onToggleDarkMode = onToggleDarkMode,
+                        onToggleDynamicColor = onToggleDynamicColor,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
+
+                item {
+                    AiVoiceSettingsProfileCard(
+                        summary = voiceSettingsSummary,
+                        onOpenVoiceSettings = onOpenAiVoiceSettings,
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
                 }
@@ -235,9 +285,25 @@ fun ProfileScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        IconButton(
+                            onClick = onNavigateBack,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(ForestElevated)
+                                .testTag("profile_back_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Go back",
+                                tint = BrightLimeGreen,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
                         Box(
                             modifier = Modifier
-                                .size(64.dp)
+                                .size(58.dp)
                                 .clip(CircleShape)
                                 .background(BrightLimeGreen)
                                 .border(3.dp, ForestElevated, CircleShape),
@@ -394,11 +460,24 @@ fun ProfileScreen(
                 }
             }
 
-            // Appearance / Dark & Light Theme Settings Card (Persisted via DataStore)
+            // Appearance / Dynamic Light, Dark & System Theme Settings Card (Persisted via DataStore)
             item {
                 AppearanceThemeCard(
+                    themeMode = themeMode,
                     isDarkMode = isDarkMode,
+                    useDynamicColor = useDynamicColor,
+                    onSelectThemeMode = onSelectThemeMode,
                     onToggleDarkMode = onToggleDarkMode,
+                    onToggleDynamicColor = onToggleDynamicColor,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+
+            // AI Voice Settings Card (STT / TTS Language & Speech Rate)
+            item {
+                AiVoiceSettingsProfileCard(
+                    summary = voiceSettingsSummary,
+                    onOpenVoiceSettings = onOpenAiVoiceSettings,
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
@@ -492,9 +571,98 @@ fun ProfileScreen(
 }
 
 @Composable
+private fun AiVoiceSettingsProfileCard(
+    summary: String,
+    onOpenVoiceSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalTarapurColors.current
+    Surface(
+        color = colors.cardSurface,
+        shape = RoundedCornerShape(22.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(22.dp))
+            .clickable(onClick = onOpenVoiceSettings)
+            .testTag("profile_ai_voice_settings_card")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(colors.limeTintBg)
+                        .border(1.dp, colors.limeTintBorder, RoundedCornerShape(13.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.RecordVoiceOver,
+                        contentDescription = "AI Voice Settings",
+                        tint = colors.headingAccent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "AI Voice Settings (आवाज़ सेटिंग्स)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.inkPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "Speech Recognition, TTS भाषा और बोलने की गति",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkSecondary
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = summary,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.headingAccent,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(colors.subtleSurface),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "Open AI Voice Settings",
+                    tint = colors.headingAccent,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun AppearanceThemeCard(
+    themeMode: AppThemeMode,
     isDarkMode: Boolean,
+    useDynamicColor: Boolean,
+    onSelectThemeMode: (AppThemeMode) -> Unit,
     onToggleDarkMode: (Boolean) -> Unit,
+    onToggleDynamicColor: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTarapurColors.current
@@ -525,7 +693,11 @@ private fun AppearanceThemeCard(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = if (isDarkMode) Icons.Filled.DarkMode else Icons.Filled.LightMode,
+                            imageVector = when (themeMode) {
+                                AppThemeMode.DARK -> Icons.Filled.DarkMode
+                                AppThemeMode.LIGHT -> Icons.Filled.LightMode
+                                AppThemeMode.SYSTEM -> Icons.Filled.BrightnessAuto
+                            },
                             contentDescription = "Appearance theme",
                             tint = colors.headingAccent,
                             modifier = Modifier.size(22.dp)
@@ -534,16 +706,20 @@ private fun AppearanceThemeCard(
                     Spacer(Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "App Appearance",
+                            text = "App Theme (थीम सेटिंग्स)",
                             style = MaterialTheme.typography.titleMedium,
                             color = colors.inkPrimary,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = if (isDarkMode) {
-                                "Dark Mode active • Saved automatically"
-                            } else {
-                                "Light Mode active • Saved automatically"
+                            text = when (themeMode) {
+                                AppThemeMode.DARK -> "Dark Mode active • All Material 3 screens adapted"
+                                AppThemeMode.LIGHT -> "Light Mode active • All Material 3 screens adapted"
+                                AppThemeMode.SYSTEM -> if (isDarkMode) {
+                                    "System Auto (Dark) • Follows device theme"
+                                } else {
+                                    "System Auto (Light) • Follows device theme"
+                                }
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.inkSecondary
@@ -575,24 +751,91 @@ private fun AppearanceThemeCard(
                     .background(colors.subtleSurface)
                     .border(1.dp, colors.cardBorder, RoundedCornerShape(14.dp))
                     .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 ThemeModePill(
-                    label = "Light Mode",
+                    label = "Light",
                     icon = Icons.Filled.LightMode,
-                    selected = !isDarkMode,
+                    selected = themeMode == AppThemeMode.LIGHT,
                     testTag = "theme_option_light",
-                    onClick = { onToggleDarkMode(false) },
+                    onClick = { onSelectThemeMode(AppThemeMode.LIGHT) },
                     modifier = Modifier.weight(1f)
                 )
                 ThemeModePill(
-                    label = "Dark Mode",
+                    label = "Dark",
                     icon = Icons.Filled.DarkMode,
-                    selected = isDarkMode,
+                    selected = themeMode == AppThemeMode.DARK,
                     testTag = "theme_option_dark",
-                    onClick = { onToggleDarkMode(true) },
+                    onClick = { onSelectThemeMode(AppThemeMode.DARK) },
                     modifier = Modifier.weight(1f)
                 )
+                ThemeModePill(
+                    label = "System",
+                    icon = Icons.Filled.BrightnessAuto,
+                    selected = themeMode == AppThemeMode.SYSTEM,
+                    testTag = "theme_option_system",
+                    onClick = { onSelectThemeMode(AppThemeMode.SYSTEM) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Spacer(Modifier.height(12.dp))
+                Surface(
+                    color = colors.subtleSurface,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, colors.cardBorder, RoundedCornerShape(14.dp))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Palette,
+                                contentDescription = "Dynamic Material You colors",
+                                tint = colors.headingAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = "Material You Dynamic Color",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colors.inkPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Wallpaper ke rangon se Material 3 theme adapt karein",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.inkSecondary
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Switch(
+                            checked = useDynamicColor,
+                            onCheckedChange = onToggleDynamicColor,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = DeepForestGreen,
+                                checkedTrackColor = BrightLimeGreen,
+                                checkedBorderColor = BrightLimeGreen,
+                                uncheckedThumbColor = colors.inkSecondary,
+                                uncheckedTrackColor = colors.cardSurface,
+                                uncheckedBorderColor = colors.cardBorder
+                            ),
+                            modifier = Modifier.testTag("profile_dynamic_color_switch")
+                        )
+                    }
+                }
             }
         }
     }
@@ -614,7 +857,7 @@ private fun ThemeModePill(
             .clip(RoundedCornerShape(11.dp))
             .background(if (selected) colors.primaryActionBg else colors.subtleSurface)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp)
+            .padding(horizontal = 6.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
@@ -623,14 +866,16 @@ private fun ThemeModePill(
             imageVector = icon,
             contentDescription = label,
             tint = if (selected) colors.primaryActionFg else colors.inkSecondary,
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier.size(17.dp)
         )
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(5.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
-            color = if (selected) colors.primaryActionFg else colors.inkPrimary
+            color = if (selected) colors.primaryActionFg else colors.inkPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

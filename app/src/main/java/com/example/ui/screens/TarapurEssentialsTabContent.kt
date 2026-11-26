@@ -23,9 +23,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.AddRoad
 import androidx.compose.material.icons.filled.Agriculture
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Description
@@ -34,6 +38,7 @@ import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocalHospital
 import androidx.compose.material.icons.filled.PhoneInTalk
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.ShoppingBag
@@ -62,6 +67,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.BiharNoticeAlert
 import com.example.data.EmergencyHelplineItem
 import com.example.data.EssentialsPortalLink
 import com.example.data.EssentialsQuickComplaint
@@ -79,7 +85,9 @@ import com.example.util.WhatsAppHelper
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TarapurEssentialsTabContent(
-    onOpenShikayat: (ShikayatTarget) -> Unit
+    liveBiharNotices: List<BiharNoticeAlert> = emptyList(),
+    onOpenShikayat: (ShikayatTarget) -> Unit,
+    onOpenSubTab: (Int) -> Unit = {}
 ) {
     val context = LocalContext.current
     val colors = LocalTarapurColors.current
@@ -108,6 +116,120 @@ fun TarapurEssentialsTabContent(
                         onClick = { ExternalIntentHelper.dialHelpline(context, helpline.dialNumber) }
                     )
                 }
+            }
+        }
+
+        // Quick-Access Launcher for Public Service Modules & Latest Bihar Updates
+        EssentialsSectionCard(
+            icon = Icons.Filled.Description,
+            title = "प्रमुख जनसेवा टूल्स (1-Tap Open)",
+            subtitle = "ताज़ा बिहार अपडेट्स • पहचान पत्र / पैन / पासपोर्ट • A4 फॉर्म व प्रिंट • शिक्षा / भर्ती",
+            testTag = "essentials_new_modules_launcher"
+        ) {
+            val topPinnedNotice = liveBiharNotices.firstOrNull { it.pinned } ?: liveBiharNotices.firstOrNull()
+            Surface(
+                color = DeepForestGreen,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable { onOpenSubTab(9) }
+                    .testTag("jump_latest_bihar_updates")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(BrightLimeGreen),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Campaign,
+                            contentDescription = "Latest Bihar Updates",
+                            tint = DeepForestGreen,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "बिहार ताज़ा अपडेट्स (Latest Bihar Updates)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = PureWhite,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = topPinnedNotice?.title
+                                ?: "PMS BC/EBC 12–30 Nov 2026 • MedhaSoft • MU • BTSC/BPSC",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = BrightLimeGreen,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = "Open Latest Bihar Updates",
+                        tint = BrightLimeGreen,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                QuickModuleJumpTile(
+                    icon = Icons.Filled.Badge,
+                    title = "ID / PAN / Passport",
+                    subtitle = "Voter • Aadhaar • e-PAN",
+                    testTag = "jump_id_pan_passport",
+                    onClick = { onOpenSubTab(6) },
+                    modifier = Modifier.weight(1f)
+                )
+                QuickModuleJumpTile(
+                    icon = Icons.Filled.Print,
+                    title = "Form & Print (A4)",
+                    subtitle = "भरें • एडिट • PDF",
+                    testTag = "jump_form_print_a4",
+                    onClick = { onOpenSubTab(7) },
+                    modifier = Modifier.weight(1f)
+                )
+                QuickModuleJumpTile(
+                    icon = Icons.Filled.School,
+                    title = "Education & Welfare",
+                    subtitle = "BPSC • MU • 7 Nischay",
+                    testTag = "jump_bharti_mu_yojana",
+                    onClick = { onOpenSubTab(8) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                QuickModuleJumpTile(
+                    icon = Icons.Filled.AddRoad,
+                    title = "सड़क सेवा व शिकायत",
+                    subtitle = "NH 1033 • SH • PMGSY • वार्ड",
+                    testTag = "jump_sadak_seva",
+                    onClick = { onOpenSubTab(10) },
+                    modifier = Modifier.weight(1f)
+                )
+                QuickModuleJumpTile(
+                    icon = Icons.Filled.AccountBalance,
+                    title = "बैंक / पोस्ट / वाहन",
+                    subtitle = "IFSC • Maps • RBI • Vahan",
+                    testTag = "jump_banks_post_vahan",
+                    onClick = { onOpenSubTab(11) },
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
 
@@ -698,6 +820,64 @@ fun TarapurEssentialsTabContent(
                 text = TarapurEssentialsData.RTI_TIMING,
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.inkSecondary
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickModuleJumpTile(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalTarapurColors.current
+    Surface(
+        color = colors.limeTintBg,
+        shape = RoundedCornerShape(16.dp),
+        modifier = modifier
+            .border(1.dp, colors.limeTintBorder, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.Start
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (colors.isDark) colors.primaryActionBg else DeepForestGreen),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = if (colors.isDark) colors.primaryActionFg else BrightLimeGreen,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.limeTintFg,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.inkSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

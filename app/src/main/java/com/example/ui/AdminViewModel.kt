@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AdminRepository
+import com.example.data.BiharNoticeAlert
 import com.example.data.CivicComplaint
 import com.example.data.HelpTask
 import com.example.data.HelperApplication
@@ -34,6 +35,7 @@ data class AdminDashboardUiState(
     val complaints: List<CivicComplaint> = emptyList(),
     val users: List<UserProfile> = emptyList(),
     val supportUpiSettings: SupportUpiSettings = SupportUpiSettings(),
+    val biharNotices: List<BiharNoticeAlert> = emptyList(),
     val verifiedHelpersCount: Int = 0,
     val liveTaskSearch: String = "",
     val liveTaskAreaFilter: String = "All Areas",
@@ -91,6 +93,13 @@ class AdminViewModel(
             emit(SupportUpiSettings())
         }
 
+    private val biharNoticesFlow = repository.observeAllBiharNotices()
+        .catch { err ->
+            logError("bihar_notices", err)
+            _errorMessage.value = err.message ?: "Failed to load Bihar notices"
+            emit(emptyList())
+        }
+
     private val filterFlow = combine(
         _liveTaskSearch,
         _liveTaskAreaFilter,
@@ -113,8 +122,9 @@ class AdminViewModel(
     val uiState: StateFlow<AdminDashboardUiState> = combine(
         moderationCoreFlow,
         supportSettingsFlow,
+        biharNoticesFlow,
         filterFlow
-    ) { core, supportSettings, filters ->
+    ) { core, supportSettings, notices, filters ->
         val pending = core.tasks.filter { it.status.equals(TarapurConstants.TASK_STATUS_PENDING, ignoreCase = true) }
         val live = core.tasks.filter { it.status.equals(TarapurConstants.TASK_STATUS_APPROVED, ignoreCase = true) }
         val q = filters.search.trim().lowercase()
@@ -138,6 +148,7 @@ class AdminViewModel(
             complaints = core.complaints,
             users = core.users,
             supportUpiSettings = supportSettings,
+            biharNotices = notices,
             verifiedHelpersCount = core.users.count { it.kycStatus == "VERIFIED" },
             liveTaskSearch = filters.search,
             liveTaskAreaFilter = filters.area,
@@ -151,7 +162,7 @@ class AdminViewModel(
     )
 
     fun selectTab(index: Int) {
-        _selectedTab.value = index.coerceIn(0, 5)
+        _selectedTab.value = index.coerceIn(0, 6)
     }
 
     fun updateLiveTaskSearch(query: String) {
@@ -222,6 +233,68 @@ class AdminViewModel(
     fun saveSupportUpiSettings(settings: SupportUpiSettings) {
         runAdminMutation("Support UPI settings saved & live across Tarapur Help!") {
             repository.saveSupportUpiSettings(settings)
+        }
+    }
+
+    fun saveBiharNotice(
+        noticeId: String?,
+        title: String,
+        summary: String,
+        category: String,
+        deadlineText: String,
+        officialUrl: String,
+        urgent: Boolean,
+        pinned: Boolean,
+        active: Boolean,
+        onSaved: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.saveBiharNotice(
+                noticeId = noticeId,
+                title = title,
+                summary = summary,
+                category = category,
+                deadlineText = deadlineText,
+                officialUrl = officialUrl,
+                urgent = urgent,
+                pinned = pinned,
+                active = active
+            )
+            _isBusy.value = false
+            res.onSuccess {
+                val msg = if (noticeId.isNullOrBlank()) {
+                    "Live Bihar/Tarapur notice published!"
+                } else {
+                    "Notice alert updated!"
+                }
+                _messages.tryEmit(msg)
+                onSaved()
+            }.onFailure { err ->
+                _messages.tryEmit(err.message ?: "Notice save failed.")
+            }
+        }
+    }
+
+    fun toggleBiharNoticePinned(notice: BiharNoticeAlert) {
+        val nextPinned = !notice.pinned
+        val msg = if (nextPinned) "Notice pinned to top!" else "Notice unpinned."
+        runAdminMutation(msg) {
+            repository.toggleBiharNoticePinned(notice.id, nextPinned)
+        }
+    }
+
+    fun toggleBiharNoticeActive(notice: BiharNoticeAlert) {
+        val nextActive = !notice.active
+        val msg = if (nextActive) "Notice is now LIVE for all users." else "Notice hidden from public view."
+        runAdminMutation(msg) {
+            repository.toggleBiharNoticeActive(notice.id, nextActive)
+        }
+    }
+
+    fun deleteBiharNotice(noticeId: String) {
+        runAdminMutation("Notice alert deleted.") {
+            repository.deleteBiharNotice(noticeId)
         }
     }
 

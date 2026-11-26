@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,15 +25,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -48,15 +56,23 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
+import com.example.data.BiharNoticeAlert
 import com.example.data.SarkariSevaData
 import com.example.data.ShikayatTarget
 import com.example.data.TarapurConstants
+import com.example.data.TarapurMapCategory
 import com.example.data.UserProfile
+import com.example.data.cache.AiQueryCacheEntity
 import com.example.ui.AiAssistantUiState
 import com.example.ui.AiShikayatUiState
+import com.example.ui.AutoLiveUpdatesUiState
+import com.example.ui.LiveBiharSearchUiState
 import com.example.ui.OfflineGuideSection
 import com.example.ui.OfflineGuideUiState
+import com.example.ui.SpeechRecognitionViewModel
 import com.example.ui.components.SmartShikayatModal
 import com.example.ui.components.TarapurAiAssistantCard
 import com.example.ui.theme.BrightLimeGreen
@@ -67,10 +83,24 @@ import com.example.ui.theme.LocalTarapurColors
 import com.example.ui.theme.PureWhite
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SarkariSevaScreen(
     selectedSubTab: Int,
     onSelectSubTab: (Int) -> Unit,
+    onNavigateBack: () -> Unit = {},
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
+    onOpenQrScanner: () -> Unit = {},
+    onOpenTarapurMap: (TarapurMapCategory) -> Unit = {},
+    onOpenLiveVoiceChat: () -> Unit = {},
+    autoLiveUpdatesState: AutoLiveUpdatesUiState = AutoLiveUpdatesUiState(),
+    onAutoLoadLiveUpdates: () -> Unit = {},
+    onForceRefreshLiveUpdates: () -> Unit = {},
+    liveBiharSearchState: LiveBiharSearchUiState = LiveBiharSearchUiState.Idle,
+    onRunLiveBiharSearch: (String) -> Unit = {},
+    onClearLiveBiharSearch: () -> Unit = {},
+    liveBiharNotices: List<BiharNoticeAlert> = emptyList(),
     isGuest: Boolean,
     userProfile: UserProfile?,
     authDisplayName: String,
@@ -85,7 +115,14 @@ fun SarkariSevaScreen(
     ) -> Unit,
     onResetAiShikayat: () -> Unit,
     aiAssistantState: AiAssistantUiState,
+    frequentCachedQueries: List<String> = emptyList(),
+    recentSearches: List<AiQueryCacheEntity> = emptyList(),
+    speechViewModel: SpeechRecognitionViewModel = viewModel(),
+    onDeleteRecentSearch: (String) -> Unit = {},
+    onClearRecentSearches: () -> Unit = {},
+    onOpenVoiceSettings: () -> Unit = {},
     onAskTarapurAssistant: (String) -> Unit,
+    onRefreshTarapurAssistant: (String) -> Unit = onAskTarapurAssistant,
     onResetTarapurAssistant: () -> Unit,
     onOpenUrgentBloodTask: () -> Unit,
     offlineGuideState: OfflineGuideUiState,
@@ -114,9 +151,18 @@ fun SarkariSevaScreen(
     val colors = LocalTarapurColors.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val speechUiState by speechViewModel.uiState.collectAsStateWithLifecycle()
     var isTarapurNpSelected by rememberSaveable { mutableStateOf(true) }
     var activeShikayatTarget by remember { mutableStateOf<ShikayatTarget?>(null) }
-    var voiceTriggerCounter by remember { mutableIntStateOf(0) }
+    var pendingFormTemplateId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingFormSubTypeIndex by rememberSaveable { mutableIntStateOf(0) }
+
+    val resolvedDefaultName = userProfile?.kycFullName?.takeIf { it.isNotBlank() }
+        ?: userProfile?.displayName?.takeIf { it.isNotBlank() }
+        ?: authDisplayName
+    val resolvedDefaultMobile = userProfile?.whatsappNumber ?: ""
+    val resolvedDefaultWard = userProfile?.preferredArea?.takeIf { it.isNotBlank() }
+        ?: TarapurConstants.AREAS.first()
 
     val subTabs = listOf(
         "आवश्यक सेवाएँ",
@@ -124,10 +170,24 @@ fun SarkariSevaScreen(
         "Jameen",
         "Block / RTPS",
         "SDM / DM",
-        "Offline Guide"
+        "Offline Guide",
+        "ID / PAN / Passport",
+        "Form & Print (A4)",
+        "Education & Welfare",
+        "ताज़ा अपडेट्स",
+        "सड़क सेवा",
+        "बैंक / पोस्ट / वाहन"
     )
 
+    LaunchedEffect(selectedSubTab) {
+        listState.scrollToItem(0)
+    }
+
     val target = activeShikayatTarget
+    BackHandler(enabled = target != null) {
+        onResetAiShikayat()
+        activeShikayatTarget = null
+    }
     if (target != null) {
         SmartShikayatModal(
             target = target,
@@ -232,13 +292,68 @@ fun SarkariSevaScreen(
 
                 Spacer(Modifier.height(10.dp))
 
-                Text(
-                    text = stringResource(R.string.sarkari_hub_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = PureWhite,
-                    fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier.testTag("sarkari_seva_title")
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = onNavigateBack,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(ForestElevated)
+                            .testTag("sarkari_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Go back",
+                            tint = BrightLimeGreen,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = stringResource(R.string.sarkari_hub_title),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = PureWhite,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("sarkari_seva_title")
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    IconButton(
+                        onClick = { onOpenTarapurMap(TarapurMapCategory.ALL) },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(ForestElevated)
+                            .testTag("sarkari_map_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Map,
+                            contentDescription = stringResource(R.string.action_tarapur_map),
+                            tint = BrightLimeGreen,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    IconButton(
+                        onClick = onOpenQrScanner,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(ForestElevated)
+                            .testTag("sarkari_qr_scan_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.QrCodeScanner,
+                            contentDescription = stringResource(R.string.action_scan_qr),
+                            tint = BrightLimeGreen,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                }
 
                 Spacer(Modifier.height(14.dp))
 
@@ -276,33 +391,60 @@ fun SarkariSevaScreen(
                 }
             }
 
-            // Active Sub-Tab Body + AI Tarapur Sahayak Hero + Citizen Helper Disclaimer
-            LazyColumn(
-                state = listState,
+            // Active Sub-Tab Body + Pull-to-Refresh + AI Tarapur Sahayak Hero + Citizen Helper Disclaimer
+            val pullRefreshState = rememberPullToRefreshState()
+            PullToRefreshBox(
+                isRefreshing = isRefreshing,
+                onRefresh = onRefresh,
+                state = pullRefreshState,
+                indicator = {
+                    PullToRefreshDefaults.Indicator(
+                        state = pullRefreshState,
+                        isRefreshing = isRefreshing,
+                        containerColor = DeepForestGreen,
+                        color = BrightLimeGreen,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
+                },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 16.dp,
-                    bottom = bottomContentPadding + 88.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                    .weight(1f)
+                    .testTag("sarkari_pull_to_refresh")
             ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 16.dp,
+                        bottom = bottomContentPadding + 24.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
                 // Top Hero Card: AI तारापुर सहायक (Voice & Text Smart Assistant)
                 if (selectedSubTab != 5) {
                     item {
                         TarapurAiAssistantCard(
                             assistantState = aiAssistantState,
-                            voiceTriggerCounter = voiceTriggerCounter,
+                            isOnline = offlineGuideState.isOnline,
+                            frequentCachedQueries = frequentCachedQueries,
+                            recentSearches = recentSearches,
+                            voiceTriggerCounter = 0,
                             onAskAssistant = onAskTarapurAssistant,
+                            onRefreshAssistant = onRefreshTarapurAssistant,
                             onResetAssistant = onResetTarapurAssistant,
+                            onDeleteRecentSearch = onDeleteRecentSearch,
+                            onClearRecentSearches = onClearRecentSearches,
+                            onOpenVoiceSettings = onOpenVoiceSettings,
+                            onOpenLiveVoiceChat = onOpenLiveVoiceChat,
                             onOpenPrefilledShikayat = { prefilledTarget ->
                                 onResetAiShikayat()
                                 activeShikayatTarget = prefilledTarget
                             },
-                            onOpenUrgentBloodTask = onOpenUrgentBloodTask
+                            onOpenUrgentBloodTask = onOpenUrgentBloodTask,
+                            onShowMessage = onShowMessage,
+                            speechViewModel = speechViewModel
                         )
                     }
                 }
@@ -310,9 +452,14 @@ fun SarkariSevaScreen(
                 item {
                     when (selectedSubTab) {
                         0 -> TarapurEssentialsTabContent(
+                            liveBiharNotices = liveBiharNotices,
                             onOpenShikayat = {
                                 onResetAiShikayat()
                                 activeShikayatTarget = it
+                            },
+                            onOpenSubTab = { targetTab ->
+                                onSelectSubTab(targetTab)
+                                scope.launch { listState.animateScrollToItem(0) }
                             }
                         )
                         1 -> NagarPanchayatTabContent(
@@ -341,13 +488,74 @@ fun SarkariSevaScreen(
                                 activeShikayatTarget = it
                             }
                         )
-                        else -> OfflineGuideTabContent(
+                        5 -> OfflineGuideTabContent(
                             state = offlineGuideState,
                             onSearchChange = onOfflineSearchChange,
                             onSelectSection = onOfflineSelectSection,
                             onRefreshOfflineCopy = onRefreshOfflineCopy,
                             onTogglePinContact = onTogglePinContact,
                             onToggleBookmarkGlossary = onToggleBookmarkGlossary,
+                            onShowMessage = onShowMessage
+                        )
+                        6 -> IdPanPassportSevaSection(
+                            onOpenShikayat = {
+                                onResetAiShikayat()
+                                activeShikayatTarget = it
+                            }
+                        )
+                        7 -> TarapurFormPrintCenter(
+                            defaultName = resolvedDefaultName,
+                            defaultMobile = resolvedDefaultMobile,
+                            defaultWardOrArea = resolvedDefaultWard,
+                            initialTemplateId = pendingFormTemplateId,
+                            initialSubTypeIndex = pendingFormSubTypeIndex,
+                            onConsumeInitialTemplate = {
+                                pendingFormTemplateId = null
+                                pendingFormSubTypeIndex = 0
+                            },
+                            onShowMessage = onShowMessage
+                        )
+                        8 -> EducationWelfareSection(
+                            onOpenPrintableForm = { templateId, subTypeIdx ->
+                                pendingFormTemplateId = templateId
+                                pendingFormSubTypeIndex = subTypeIdx
+                                onSelectSubTab(7)
+                                scope.launch { listState.animateScrollToItem(1) }
+                            }
+                        )
+                        9 -> LatestBiharUpdatesSection(
+                            liveNotices = liveBiharNotices,
+                            autoLiveUpdatesState = autoLiveUpdatesState,
+                            onAutoLoadLiveUpdates = onAutoLoadLiveUpdates,
+                            onForceRefreshLiveUpdates = onForceRefreshLiveUpdates,
+                            liveSearchState = liveBiharSearchState,
+                            isOnline = offlineGuideState.isOnline,
+                            isSpeaking = speechUiState.isSpeaking,
+                            onRunLiveBiharSearch = onRunLiveBiharSearch,
+                            onClearLiveBiharSearch = onClearLiveBiharSearch,
+                            onSpeakText = { speechViewModel.speakText(it) },
+                            onStopSpeaking = { speechViewModel.stopSpeaking() },
+                            onShowMessage = onShowMessage
+                        )
+                        10 -> SadakSevaSection(
+                            onOpenShikayat = {
+                                onResetAiShikayat()
+                                activeShikayatTarget = it
+                            },
+                            onOpenPrintableForm = { templateId, subTypeIdx ->
+                                pendingFormTemplateId = templateId
+                                pendingFormSubTypeIndex = subTypeIdx
+                                onSelectSubTab(7)
+                                scope.launch { listState.animateScrollToItem(1) }
+                            }
+                        )
+                        else -> BanksPostVahanHubSection(
+                            onOpenPrintableForm = { templateId, subTypeIdx ->
+                                pendingFormTemplateId = templateId
+                                pendingFormSubTypeIndex = subTypeIdx
+                                onSelectSubTab(7)
+                                scope.launch { listState.animateScrollToItem(1) }
+                            },
                             onShowMessage = onShowMessage
                         )
                     }
@@ -391,39 +599,7 @@ fun SarkariSevaScreen(
                     }
                 }
             }
-        }
-
-        // Floating Mic Button for 1-Tap Hindi Voice AI Assistant anywhere inside Sarkari Seva
-        if (selectedSubTab != 5) {
-            ExtendedFloatingActionButton(
-                onClick = {
-                    scope.launch {
-                        listState.animateScrollToItem(0)
-                    }
-                    voiceTriggerCounter += 1
-                },
-                containerColor = BrightLimeGreen,
-                contentColor = DeepForestGreen,
-                shape = CircleShape,
-                icon = {
-                    Icon(
-                        imageVector = Icons.Filled.Mic,
-                        contentDescription = "Speak to AI Tarapur Sahayak",
-                        modifier = Modifier.size(22.dp)
-                    )
-                },
-                text = {
-                    Text(
-                        text = "बोलकर पूछें",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = bottomContentPadding + 16.dp)
-                    .testTag("sarkari_floating_mic_fab")
-            )
+            }
         }
     }
 }

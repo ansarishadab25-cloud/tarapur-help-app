@@ -9,6 +9,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -795,6 +796,89 @@ class TarapurRepository(
                     emit(SupportUpiSettings())
                 }
         )
+    }
+
+    // --- PUBLIC LIVE BIHAR & TARAPUR OFFICIAL NOTICES (Guest + Signed-In Real-time Read) ---
+
+    fun observeActiveBiharNotices(): Flow<List<BiharNoticeAlert>> = flow {
+        val path = "bihar_notices"
+        emitAll(
+            db.collection("bihar_notices")
+                .whereEqualTo("active", true)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        BiharNoticeAlert::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedWith(
+                        compareByDescending<BiharNoticeAlert> { it.pinned }
+                            .thenByDescending { it.urgent }
+                            .thenByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
+                    )
+                }
+                .catch { error ->
+                    logPublicStreamError(error, OperationType.LIST, path)
+                    emit(emptyList())
+                }
+        )
+    }
+
+    suspend fun refreshApprovedTasksFromServer(): Result<List<HelpTask>> {
+        val path = "tasks"
+        return try {
+            val snapshot = try {
+                db.collection("tasks")
+                    .whereEqualTo("status", TarapurConstants.TASK_STATUS_APPROVED)
+                    .get(Source.SERVER)
+                    .await()
+            } catch (_: Exception) {
+                db.collection("tasks")
+                    .whereEqualTo("status", TarapurConstants.TASK_STATUS_APPROVED)
+                    .get()
+                    .await()
+            }
+            val list = snapshot.toObjects(
+                HelpTask::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ).sortedByDescending { it.createdAt?.seconds ?: 0L }
+            Result.success(list)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logPublicStreamError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun refreshActiveBiharNoticesFromServer(): Result<List<BiharNoticeAlert>> {
+        val path = "bihar_notices"
+        return try {
+            val snapshot = try {
+                db.collection("bihar_notices")
+                    .whereEqualTo("active", true)
+                    .get(Source.SERVER)
+                    .await()
+            } catch (_: Exception) {
+                db.collection("bihar_notices")
+                    .whereEqualTo("active", true)
+                    .get()
+                    .await()
+            }
+            val list = snapshot.toObjects(
+                BiharNoticeAlert::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ).sortedWith(
+                compareByDescending<BiharNoticeAlert> { it.pinned }
+                    .thenByDescending { it.urgent }
+                    .thenByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
+            )
+            Result.success(list)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logPublicStreamError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
     }
 
     private fun logStreamErrorIfActive(

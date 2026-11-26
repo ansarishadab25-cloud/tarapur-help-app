@@ -27,11 +27,21 @@ class NetworkStatusMonitor(context: Context) {
             return@callbackFlow
         }
 
+        fun hasUsableInternet(capabilities: NetworkCapabilities): Boolean {
+            val hasInternet = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            if (!hasInternet) return false
+            val notSuspended = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED)
+            } else {
+                true
+            }
+            return notSuspended
+        }
+
         fun checkCurrentlyOnline(): Boolean {
             val activeNetwork = cm.activeNetwork ?: return false
             val capabilities = cm.getNetworkCapabilities(activeNetwork) ?: return false
-            return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            return hasUsableInternet(capabilities)
         }
 
         trySend(checkCurrentlyOnline())
@@ -45,9 +55,7 @@ class NetworkStatusMonitor(context: Context) {
                 network: Network,
                 networkCapabilities: NetworkCapabilities
             ) {
-                val online = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                    networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                trySend(online)
+                trySend(hasUsableInternet(networkCapabilities))
             }
 
             override fun onLost(network: Network) {

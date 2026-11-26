@@ -113,6 +113,22 @@
         "customQrBase64": "string (0..350000)",
         "updatedAt": "server timestamp"
       }
+    },
+    "bihar_notices": {
+      "path": "/bihar_notices/{noticeId}",
+      "access": "Public/Guest read for active==true only; strict Admin-only full read/create/update/delete/pin",
+      "fields": {
+        "title": "string (3..140)",
+        "summary": "string (5..600)",
+        "category": "enum(Scholarship, Munger University, Sarkari Bharti, Sarkari Yojana, Tarapur Local)",
+        "deadlineText": "string (0..80)",
+        "officialUrl": "string (empty or https://*.gov.in|ac.in|nic.in, 0..300)",
+        "urgent": "boolean",
+        "pinned": "boolean",
+        "active": "boolean",
+        "createdAt": "server timestamp",
+        "updatedAt": "server timestamp"
+      }
     }
   }
 }

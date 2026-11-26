@@ -7,6 +7,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -41,25 +42,37 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.isAdminUser
 import com.example.auth.signOut
 import com.example.data.AdminRepository
+import com.example.data.AppThemeMode
 import com.example.data.HelpTask
+import com.example.data.LiveOfficialUpdatesCacheStore
 import com.example.data.TarapurConstants
+import com.example.data.TarapurMapCategory
 import com.example.data.TarapurRepository
 import com.example.data.ThemePreferences
+import com.example.data.cache.AiQueryCacheDatabase
+import com.example.data.cache.AiQueryCacheRepository
 import com.example.data.offline.OfflineGuideDatabase
 import com.example.data.offline.OfflineGuideRepository
 import com.example.ui.AdminViewModel
 import com.example.ui.MainTab
 import com.example.ui.OfflineGuideViewModel
+import com.example.ui.SpeechRecognitionViewModel
 import com.example.ui.TarapurViewModel
 import com.example.ui.UiState
+import com.example.ui.VoiceLanguageOption
 import com.example.ui.components.ApplyHelperModal
+import com.example.ui.components.BiharQrScannerSheet
 import com.example.ui.components.CreateTaskWizardSheet
+import com.example.ui.components.GeminiLiveVoiceSheet
 import com.example.ui.components.KycVerificationModal
 import com.example.ui.components.LoginRegisterModal
 import com.example.ui.components.SupportTarapurModal
 import com.example.ui.components.TarapurBottomNavBar
 import com.example.ui.components.TarapurNavigationRail
+import com.example.ui.components.TarapurServicesMapScreen
+import com.example.ui.components.TarapurSosSheet
 import com.example.ui.screens.AdminDashboardScreen
+import com.example.ui.screens.AiVoiceSettingsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MyTasksScreen
 import com.example.ui.screens.ProfileScreen
@@ -68,6 +81,7 @@ import com.example.ui.theme.LocalTarapurColors
 import com.example.ui.theme.TarapurTheme
 import com.example.util.ExternalIntentHelper
 import com.example.util.NetworkStatusMonitor
+import java.util.Locale
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -101,12 +115,45 @@ fun AppRoot() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val themePreferences = remember(context) { ThemePreferences(context) }
-    val isDarkMode by themePreferences.isDarkModeFlow.collectAsStateWithLifecycle(initialValue = false)
+    val themeMode by themePreferences.themeModeFlow.collectAsStateWithLifecycle(initialValue = AppThemeMode.LIGHT)
+    val useDynamicColor by themePreferences.dynamicColorFlow.collectAsStateWithLifecycle(initialValue = false)
+    val isSystemDark = isSystemInDarkTheme()
+    val isDarkMode = when (themeMode) {
+        AppThemeMode.LIGHT -> false
+        AppThemeMode.DARK -> true
+        AppThemeMode.SYSTEM -> isSystemDark
+    }
+
+    // Dynamically keep edge-to-edge system bars synchronized with active light/dark theme
+    DisposableEffect(context, isDarkMode) {
+        (context as? ComponentActivity)?.enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = if (isDarkMode) {
+                SystemBarStyle.dark(Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+            }
+        )
+        onDispose {}
+    }
 
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     var showAdminDashboard by remember { mutableStateOf(false) }
+    var showAiVoiceSettings by remember { mutableStateOf(false) }
     var pendingResumeAction by remember { mutableStateOf<PendingAuthAction?>(null) }
     var activeTab by remember { mutableStateOf(MainTab.HOME) }
+
+    val speechRecognitionViewModel: SpeechRecognitionViewModel = viewModel()
+    val speechUiState by speechRecognitionViewModel.uiState.collectAsStateWithLifecycle()
+    val voiceSettingsSummary = remember(
+        speechUiState.recognitionLanguageTag,
+        speechUiState.ttsLanguageTag,
+        speechUiState.ttsSpeechRate
+    ) {
+        val sttLang = VoiceLanguageOption.fromTag(speechUiState.recognitionLanguageTag).displayLabel
+        val rateText = String.format(Locale.US, "%.2fx", speechUiState.ttsSpeechRate)
+        "$sttLang • Speed $rateText"
+    }
 
     val offlineGuideViewModel: OfflineGuideViewModel = viewModel(
         factory = viewModelFactory {
@@ -135,54 +182,74 @@ fun AppRoot() {
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
-    TarapurTheme(darkTheme = isDarkMode) {
+    TarapurTheme(darkTheme = isDarkMode, dynamicColor = useDynamicColor) {
         val user = currentUser
-        if (showAdminDashboard && isAdminUser(user)) {
-            val adminUid = user?.uid ?: "admin"
-            key("admin_$adminUid") {
-                val adminViewModel: AdminViewModel = viewModel(
-                    key = "admin_vm_$adminUid",
-                    factory = viewModelFactory {
-                        initializer {
-                            val app = checkNotNull(this[APPLICATION_KEY]) {
-                                "APPLICATION_KEY missing from CreationExtras"
-                            }
-                            val databaseId = app.getString(R.string.firestore_database_id)
-                            val db = FirebaseFirestore.getInstance(databaseId)
-                            AdminViewModel(repository = AdminRepository(db))
-                        }
-                    }
-                )
-                AdminDashboardScreen(
-                    adminViewModel = adminViewModel,
-                    adminEmail = user?.email ?: TarapurConstants.ADMIN_EMAIL,
-                    onBack = { showAdminDashboard = false }
+        when {
+            showAiVoiceSettings -> {
+                AiVoiceSettingsScreen(
+                    speechViewModel = speechRecognitionViewModel,
+                    onNavigateBack = { showAiVoiceSettings = false }
                 )
             }
-        } else {
-            val sessionKey = user?.uid ?: "guest"
-            key(sessionKey) {
-                TarapurMainShell(
-                    currentUser = user,
-                    initialTab = activeTab,
-                    onTabChanged = { activeTab = it },
-                    isDarkMode = isDarkMode,
-                    pendingResumeAction = pendingResumeAction,
-                    onClearPendingResumeAction = { pendingResumeAction = null },
-                    onScheduleResumeAction = { action -> pendingResumeAction = action },
-                    onToggleDarkMode = { enabled ->
-                        scope.launch { themePreferences.setDarkMode(enabled) }
-                    },
-                    onAuthStateRefresh = { signedInUser ->
-                        currentUser = signedInUser ?: Firebase.auth.currentUser
-                    },
-                    onOpenAdminDashboard = {
-                        if (isAdminUser(Firebase.auth.currentUser)) {
-                            showAdminDashboard = true
+            showAdminDashboard && isAdminUser(user) -> {
+                val adminUid = user?.uid ?: "admin"
+                key("admin_$adminUid") {
+                    val adminViewModel: AdminViewModel = viewModel(
+                        key = "admin_vm_$adminUid",
+                        factory = viewModelFactory {
+                            initializer {
+                                val app = checkNotNull(this[APPLICATION_KEY]) {
+                                    "APPLICATION_KEY missing from CreationExtras"
+                                }
+                                val databaseId = app.getString(R.string.firestore_database_id)
+                                val db = FirebaseFirestore.getInstance(databaseId)
+                                AdminViewModel(repository = AdminRepository(db))
+                            }
                         }
-                    },
-                    offlineGuideViewModel = offlineGuideViewModel
-                )
+                    )
+                    AdminDashboardScreen(
+                        adminViewModel = adminViewModel,
+                        adminEmail = user?.email ?: TarapurConstants.ADMIN_EMAIL,
+                        onBack = { showAdminDashboard = false }
+                    )
+                }
+            }
+            else -> {
+                val sessionKey = user?.uid ?: "guest"
+                key(sessionKey) {
+                    TarapurMainShell(
+                        currentUser = user,
+                        initialTab = activeTab,
+                        onTabChanged = { activeTab = it },
+                        themeMode = themeMode,
+                        isDarkMode = isDarkMode,
+                        useDynamicColor = useDynamicColor,
+                        pendingResumeAction = pendingResumeAction,
+                        onClearPendingResumeAction = { pendingResumeAction = null },
+                        onScheduleResumeAction = { action -> pendingResumeAction = action },
+                        onSelectThemeMode = { mode ->
+                            scope.launch { themePreferences.setThemeMode(mode) }
+                        },
+                        onToggleDarkMode = { enabled ->
+                            scope.launch { themePreferences.setDarkMode(enabled) }
+                        },
+                        onToggleDynamicColor = { enabled ->
+                            scope.launch { themePreferences.setDynamicColorEnabled(enabled) }
+                        },
+                        speechRecognitionViewModel = speechRecognitionViewModel,
+                        voiceSettingsSummary = voiceSettingsSummary,
+                        onOpenAiVoiceSettings = { showAiVoiceSettings = true },
+                        onAuthStateRefresh = { signedInUser ->
+                            currentUser = signedInUser ?: Firebase.auth.currentUser
+                        },
+                        onOpenAdminDashboard = {
+                            if (isAdminUser(Firebase.auth.currentUser)) {
+                                showAdminDashboard = true
+                            }
+                        },
+                        offlineGuideViewModel = offlineGuideViewModel
+                    )
+                }
             }
         }
     }
@@ -193,11 +260,18 @@ private fun TarapurMainShell(
     currentUser: FirebaseUser?,
     initialTab: MainTab,
     onTabChanged: (MainTab) -> Unit,
+    themeMode: AppThemeMode,
     isDarkMode: Boolean,
+    useDynamicColor: Boolean,
     pendingResumeAction: PendingAuthAction?,
     onClearPendingResumeAction: () -> Unit,
     onScheduleResumeAction: (PendingAuthAction) -> Unit,
+    onSelectThemeMode: (AppThemeMode) -> Unit,
     onToggleDarkMode: (Boolean) -> Unit,
+    onToggleDynamicColor: (Boolean) -> Unit,
+    speechRecognitionViewModel: SpeechRecognitionViewModel,
+    voiceSettingsSummary: String,
+    onOpenAiVoiceSettings: () -> Unit,
     onAuthStateRefresh: (FirebaseUser?) -> Unit,
     onOpenAdminDashboard: () -> Unit,
     offlineGuideViewModel: OfflineGuideViewModel
@@ -221,8 +295,11 @@ private fun TarapurMainShell(
                 }
                 val databaseId = app.getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(databaseId)
+                val aiCacheDao = AiQueryCacheDatabase.getInstance(app).aiQueryCacheDao()
                 TarapurViewModel(
                     repository = TarapurRepository(db),
+                    aiQueryCacheRepository = AiQueryCacheRepository(aiCacheDao),
+                    liveUpdatesCacheStore = LiveOfficialUpdatesCacheStore(app),
                     currentUserId = currentUserId,
                     authDisplayName = authDisplayName,
                     authEmail = authEmail
@@ -232,9 +309,10 @@ private fun TarapurMainShell(
     )
 
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
+    val canNavigateBack by viewModel.canNavigateBack.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
         if (initialTab != MainTab.HOME && viewModel.selectedTab.value != initialTab) {
-            viewModel.selectTab(initialTab)
+            viewModel.selectTab(initialTab, recordHistory = false)
         }
     }
     LaunchedEffect(selectedTab) {
@@ -245,6 +323,9 @@ private fun TarapurMainShell(
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedAreaFilter by viewModel.selectedAreaFilter.collectAsStateWithLifecycle()
     val selectedCategoryFilter by viewModel.selectedCategoryFilter.collectAsStateWithLifecycle()
+    val selectedHomeServiceCategory by viewModel.selectedHomeServiceCategory.collectAsStateWithLifecycle()
+    val isRefreshingHome by viewModel.isRefreshingHome.collectAsStateWithLifecycle()
+    val isRefreshingSarkari by viewModel.isRefreshingSarkari.collectAsStateWithLifecycle()
     val isSubmitting by viewModel.isSubmitting.collectAsStateWithLifecycle()
 
     val userProfileState by viewModel.userProfileState.collectAsStateWithLifecycle()
@@ -255,8 +336,21 @@ private fun TarapurMainShell(
     val myComplaintsState by viewModel.myComplaintsState.collectAsStateWithLifecycle()
     val aiShikayatState by viewModel.aiShikayatState.collectAsStateWithLifecycle()
     val aiAssistantState by viewModel.aiAssistantState.collectAsStateWithLifecycle()
+    val frequentCachedQueries by viewModel.frequentCachedQueries.collectAsStateWithLifecycle()
+    val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
     val supportUpiSettings by viewModel.supportUpiSettings.collectAsStateWithLifecycle()
+    val liveBiharNotices by viewModel.liveBiharNotices.collectAsStateWithLifecycle()
+    val liveBiharSearchState by viewModel.liveBiharSearchState.collectAsStateWithLifecycle()
+    val autoLiveUpdatesState by viewModel.autoLiveUpdatesState.collectAsStateWithLifecycle()
     val offlineGuideState by offlineGuideViewModel.uiState.collectAsStateWithLifecycle()
+
+    // Auto-load official live updates on app start / reconnect (respects 6-hour local cache)
+    LaunchedEffect(offlineGuideState.isOnline) {
+        viewModel.ensureAutoLiveUpdatesLoaded(
+            isOnline = offlineGuideState.isOnline,
+            forceRefresh = false
+        )
+    }
 
     val userProfile = (userProfileState as? UiState.Success)?.data
     val tasksPostedCount = (myPostedTasksState as? UiState.Success)?.data?.size ?: 0
@@ -268,6 +362,10 @@ private fun TarapurMainShell(
     var applyingTask by remember { mutableStateOf<HelpTask?>(null) }
     var showKycModal by remember { mutableStateOf(false) }
     var showSupportModal by remember { mutableStateOf(false) }
+    var showSosSheet by remember { mutableStateOf(false) }
+    var showQrScannerSheet by remember { mutableStateOf(false) }
+    var activeMapCategory by remember { mutableStateOf<TarapurMapCategory?>(null) }
+    var showLiveVoiceSheet by remember { mutableStateOf(false) }
 
     // Auth / Admin Login modal & Access Denied dialog state
     var showLoginModal by remember { mutableStateOf(false) }
@@ -326,9 +424,28 @@ private fun TarapurMainShell(
         showLoginModal = true
     }
 
-    // Handle system Back on secondary tabs by returning cleanly to Home
-    BackHandler(enabled = selectedTab != MainTab.HOME) {
-        viewModel.selectTab(MainTab.HOME)
+    // Handle system Back cleanly across open modals, sub-pages, and main tab history
+    val hasActiveModal = showAdminDeniedDialog || showLoginModal || showCreateWizard ||
+        applyingTask != null || showKycModal || showSupportModal || showSosSheet ||
+        showQrScannerSheet || activeMapCategory != null || showLiveVoiceSheet
+    BackHandler(enabled = hasActiveModal || canNavigateBack) {
+        when {
+            showAdminDeniedDialog -> showAdminDeniedDialog = false
+            showLoginModal -> {
+                showLoginModal = false
+                pendingAuthAction = null
+                onClearPendingResumeAction()
+            }
+            showLiveVoiceSheet -> showLiveVoiceSheet = false
+            activeMapCategory != null -> activeMapCategory = null
+            showSosSheet -> showSosSheet = false
+            showQrScannerSheet -> showQrScannerSheet = false
+            showCreateWizard -> showCreateWizard = false
+            applyingTask != null -> applyingTask = null
+            showKycModal -> showKycModal = false
+            showSupportModal -> showSupportModal = false
+            else -> viewModel.navigateBack()
+        }
     }
 
     if (showAdminDeniedDialog) {
@@ -480,6 +597,54 @@ private fun TarapurMainShell(
         )
     }
 
+    if (showSosSheet) {
+        TarapurSosSheet(
+            onDismiss = { showSosSheet = false },
+            onOpenUrgentBloodTask = {
+                showSosSheet = false
+                if (isGuest) {
+                    openLoginFor(
+                        action = PendingAuthAction.CreateTask(TarapurConstants.CATEGORY_URGENT_BLOOD),
+                        subtitle = "Urgent Blood Donor Request post karne ke liye Login ya Naya Account banayein"
+                    )
+                } else if (userProfile?.blocked == true) {
+                    viewModel.showMessage("Aapka account Admin dwara block kiya gaya hai.")
+                } else {
+                    wizardInitialCategory = TarapurConstants.CATEGORY_URGENT_BLOOD
+                    showCreateWizard = true
+                }
+            }
+        )
+    }
+
+    if (showQrScannerSheet) {
+        BiharQrScannerSheet(
+            onDismiss = { showQrScannerSheet = false },
+            onAskAiWithScannedContent = { scannedText ->
+                showQrScannerSheet = false
+                val query = "Is scanned document/link ke baare me jankari dein: $scannedText".take(360)
+                viewModel.openSarkariSection(0)
+                speechRecognitionViewModel.updateQueryText(query)
+                viewModel.askTarapurAiAssistant(query, forceRefresh = false)
+            },
+            onShowMessage = viewModel::showMessage
+        )
+    }
+
+    if (showLiveVoiceSheet) {
+        GeminiLiveVoiceSheet(
+            speechViewModel = speechRecognitionViewModel,
+            applicantName = userProfile?.kycFullName?.takeIf { it.isNotBlank() }
+                ?: userProfile?.displayName?.takeIf { it.isNotBlank() }
+                ?: authDisplayName,
+            mobileNumber = userProfile?.whatsappNumber ?: "",
+            wardOrVillage = userProfile?.preferredArea?.takeIf { it.isNotBlank() }
+                ?: TarapurConstants.AREAS.first(),
+            onDismiss = { showLiveVoiceSheet = false },
+            onShowMessage = viewModel::showMessage
+        )
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavRail = maxWidth >= 700.dp
 
@@ -534,9 +699,19 @@ private fun TarapurMainShell(
                             searchQuery = searchQuery,
                             selectedAreaFilter = selectedAreaFilter,
                             selectedCategoryFilter = selectedCategoryFilter,
+                            selectedServiceCategory = selectedHomeServiceCategory,
                             onSearchQueryChange = viewModel::updateSearchQuery,
                             onAreaFilterChange = viewModel::updateAreaFilter,
                             onCategoryFilterChange = viewModel::updateCategoryFilter,
+                            onSelectServiceCategory = viewModel::selectHomeServiceCategory,
+                            isRefreshing = isRefreshingHome,
+                            onRefresh = { viewModel.refreshHomeFeed(offlineGuideState.isOnline) },
+                            onOpenSosSheet = { showSosSheet = true },
+                            onOpenQrScanner = { showQrScannerSheet = true },
+                            onOpenTarapurMap = { category -> activeMapCategory = category },
+                            onOpenLiveVoiceChat = { showLiveVoiceSheet = true },
+                            autoLiveUpdatesState = autoLiveUpdatesState,
+                            onOpenSarkariSection = viewModel::openSarkariSection,
                             onOpenCreateTask = { category ->
                                 if (isGuest) {
                                     openLoginFor(
@@ -582,6 +757,34 @@ private fun TarapurMainShell(
                         MainTab.SARKARI_SEVA -> SarkariSevaScreen(
                             selectedSubTab = sarkariSubTab,
                             onSelectSubTab = viewModel::selectSarkariSubTab,
+                            onNavigateBack = { viewModel.navigateBack() },
+                            isRefreshing = isRefreshingSarkari,
+                            onRefresh = {
+                                viewModel.refreshSarkariHub(
+                                    isOnline = offlineGuideState.isOnline,
+                                    onRefreshOfflineGuide = offlineGuideViewModel::refreshOfflineCopy
+                                )
+                            },
+                            onOpenQrScanner = { showQrScannerSheet = true },
+                            onOpenTarapurMap = { category -> activeMapCategory = category },
+                            onOpenLiveVoiceChat = { showLiveVoiceSheet = true },
+                            autoLiveUpdatesState = autoLiveUpdatesState,
+                            onAutoLoadLiveUpdates = {
+                                viewModel.ensureAutoLiveUpdatesLoaded(
+                                    isOnline = offlineGuideState.isOnline,
+                                    forceRefresh = false
+                                )
+                            },
+                            onForceRefreshLiveUpdates = {
+                                viewModel.ensureAutoLiveUpdatesLoaded(
+                                    isOnline = offlineGuideState.isOnline,
+                                    forceRefresh = true
+                                )
+                            },
+                            liveBiharSearchState = liveBiharSearchState,
+                            onRunLiveBiharSearch = viewModel::searchLatestBiharUpdatesWithGoogleGrounding,
+                            onClearLiveBiharSearch = viewModel::resetLiveBiharSearch,
+                            liveBiharNotices = liveBiharNotices,
                             isGuest = isGuest,
                             userProfile = userProfile,
                             authDisplayName = authDisplayName,
@@ -590,7 +793,14 @@ private fun TarapurMainShell(
                             onGenerateAiShikayat = viewModel::generateAiShikayat,
                             onResetAiShikayat = viewModel::resetAiShikayatState,
                             aiAssistantState = aiAssistantState,
-                            onAskTarapurAssistant = viewModel::askTarapurAiAssistant,
+                            frequentCachedQueries = frequentCachedQueries,
+                            recentSearches = recentSearches,
+                            speechViewModel = speechRecognitionViewModel,
+                            onDeleteRecentSearch = viewModel::deleteRecentSearch,
+                            onClearRecentSearches = viewModel::clearAllRecentSearches,
+                            onOpenVoiceSettings = onOpenAiVoiceSettings,
+                            onAskTarapurAssistant = { query -> viewModel.askTarapurAiAssistant(query, forceRefresh = false) },
+                            onRefreshTarapurAssistant = { query -> viewModel.askTarapurAiAssistant(query, forceRefresh = true) },
                             onResetTarapurAssistant = viewModel::resetAiAssistantState,
                             onOpenUrgentBloodTask = {
                                 if (isGuest) {
@@ -648,6 +858,7 @@ private fun TarapurMainShell(
                         MainTab.MY_TASKS -> MyTasksScreen(
                             selectedSubTab = myTasksSubTab,
                             onSelectSubTab = viewModel::selectMyTasksSubTab,
+                            onNavigateBack = { viewModel.navigateBack() },
                             isGuest = isGuest,
                             onOpenLoginModal = {
                                 openLoginFor(
@@ -691,13 +902,20 @@ private fun TarapurMainShell(
 
                         MainTab.PROFILE -> ProfileScreen(
                             isGuest = isGuest,
+                            onNavigateBack = { viewModel.navigateBack() },
                             profile = userProfile,
                             authDisplayName = authDisplayName,
                             authEmail = authEmail,
                             tasksPostedCount = tasksPostedCount,
                             tasksHelpedCount = tasksHelpedCount,
+                            themeMode = themeMode,
                             isDarkMode = isDarkMode,
+                            useDynamicColor = useDynamicColor,
+                            onSelectThemeMode = onSelectThemeMode,
                             onToggleDarkMode = onToggleDarkMode,
+                            onToggleDynamicColor = onToggleDynamicColor,
+                            voiceSettingsSummary = voiceSettingsSummary,
+                            onOpenAiVoiceSettings = onOpenAiVoiceSettings,
                             showSupportCard = supportUpiSettings.enabled,
                             onOpenSupportModal = { showSupportModal = true },
                             onOpenLoginModal = {
@@ -778,6 +996,15 @@ private fun TarapurMainShell(
                     }
                 }
             }
+        }
+
+        val mapCategory = activeMapCategory
+        if (mapCategory != null) {
+            TarapurServicesMapScreen(
+                isOnline = offlineGuideState.isOnline,
+                initialCategory = mapCategory,
+                onNavigateBack = { activeMapCategory = null }
+            )
         }
     }
 }

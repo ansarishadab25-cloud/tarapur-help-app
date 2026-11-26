@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,9 +26,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Assignment
 import androidx.compose.material.icons.filled.Call
@@ -85,6 +88,7 @@ import com.example.ui.components.WardDropdownField
 import com.example.ui.theme.BrightLimeGreen
 import com.example.ui.theme.DeepForestGreen
 import com.example.ui.theme.ForestCardDark
+import com.example.ui.theme.ForestElevated
 import com.example.ui.theme.LocalTarapurColors
 import com.example.ui.theme.PureWhite
 import com.example.util.ExternalIntentHelper
@@ -94,6 +98,7 @@ import com.example.util.WhatsAppHelper
 fun MyTasksScreen(
     selectedSubTab: Int,
     onSelectSubTab: (Int) -> Unit,
+    onNavigateBack: () -> Unit = {},
     isGuest: Boolean,
     onOpenLoginModal: () -> Unit,
     applicationsState: UiState<List<HelperApplication>>,
@@ -113,6 +118,10 @@ fun MyTasksScreen(
     val context = LocalContext.current
     val colors = LocalTarapurColors.current
     var showComplaintModal by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = showComplaintModal) {
+        showComplaintModal = false
+    }
 
     if (showComplaintModal) {
         NewShikayatModal(
@@ -157,17 +166,40 @@ fun MyTasksScreen(
                     .statusBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 18.dp)
             ) {
-                Text(
-                    text = "MyTasks & Seva",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = PureWhite
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "Manage tasks you help with, posted requests, and civic complaints.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = PureWhite.copy(alpha = 0.78f)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = onNavigateBack,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(ForestElevated)
+                            .testTag("mytasks_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Go back",
+                            tint = BrightLimeGreen,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "MyTasks & Seva",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = PureWhite
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Manage tasks you help with, posted requests, and civic complaints.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PureWhite.copy(alpha = 0.78f)
+                        )
+                    }
+                }
                 Spacer(Modifier.height(16.dp))
 
                 // Segmented 3-Tab Pill Switcher

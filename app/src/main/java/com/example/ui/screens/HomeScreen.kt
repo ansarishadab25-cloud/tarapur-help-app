@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -25,7 +27,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Bloodtype
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Build
@@ -35,7 +39,9 @@ import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.Emergency
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Handshake
@@ -43,11 +49,15 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.LocalHospital
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -57,6 +67,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,8 +89,12 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.HelpTask
 import com.example.data.TarapurConstants
+import com.example.data.TarapurMapCategory
 import com.example.data.UserProfile
+import com.example.ui.AutoLiveUpdatesUiState
+import com.example.ui.HomeServiceCategory
 import com.example.ui.UiState
+import com.example.ui.components.HomeLiveOfficialUpdatesTicker
 import com.example.ui.components.WardPickerBottomSheet
 import androidx.compose.ui.graphics.Color
 import com.example.ui.theme.BrightLimeGreen
@@ -89,6 +106,7 @@ import com.example.ui.theme.PureWhite
 import com.example.util.ExternalIntentHelper
 import com.example.util.WhatsAppHelper
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     opportunitiesState: UiState<List<HelpTask>>,
@@ -101,9 +119,19 @@ fun HomeScreen(
     searchQuery: String,
     selectedAreaFilter: String,
     selectedCategoryFilter: String,
+    selectedServiceCategory: HomeServiceCategory = HomeServiceCategory.ALL,
     onSearchQueryChange: (String) -> Unit,
     onAreaFilterChange: (String) -> Unit,
     onCategoryFilterChange: (String) -> Unit,
+    onSelectServiceCategory: (HomeServiceCategory) -> Unit = {},
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
+    onOpenSosSheet: () -> Unit = {},
+    onOpenQrScanner: () -> Unit = {},
+    onOpenTarapurMap: (TarapurMapCategory) -> Unit = {},
+    onOpenLiveVoiceChat: () -> Unit = {},
+    autoLiveUpdatesState: AutoLiveUpdatesUiState = AutoLiveUpdatesUiState(),
+    onOpenSarkariSection: (Int) -> Unit = {},
     onOpenCreateTask: (String) -> Unit,
     onApplyClick: (HelpTask) -> Unit,
     onOpenProfile: () -> Unit,
@@ -116,6 +144,7 @@ fun HomeScreen(
     val context = LocalContext.current
     val colors = LocalTarapurColors.current
     val tasks = (opportunitiesState as? UiState.Success)?.data ?: TarapurConstants.DEMO_TARAPUR_TASKS
+    val pullRefreshState = rememberPullToRefreshState()
 
     Box(
         modifier = Modifier
@@ -123,20 +152,36 @@ fun HomeScreen(
             .background(colors.canvas),
         contentAlignment = Alignment.TopCenter
     ) {
-        LazyColumn(
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
+            state = pullRefreshState,
+            indicator = {
+                PullToRefreshDefaults.Indicator(
+                    state = pullRefreshState,
+                    isRefreshing = isRefreshing,
+                    containerColor = DeepForestGreen,
+                    color = BrightLimeGreen,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            },
             modifier = Modifier
                 .widthIn(max = 680.dp)
-                .fillMaxSize(),
+                .fillMaxSize()
+                .testTag("home_pull_to_refresh")
+        ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = bottomContentPadding + 24.dp)
         ) {
-            // 1. Deep Forest Green Top Bar + Overlapping Bright Lime Hero Card
+            // 1. Deep Forest Green Top Bar + SOS/QR Quick Actions + Service Category Chips + Overlapping Hero Card
             item {
                 Box(modifier = Modifier.fillMaxWidth()) {
                     // Forest Green backdrop extending behind top of hero card
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(210.dp)
+                            .height(352.dp)
                             .clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))
                             .background(
                                 Brush.verticalGradient(
@@ -281,7 +326,302 @@ fun HomeScreen(
                             }
                         }
 
-                        Spacer(Modifier.height(18.dp))
+                        Spacer(Modifier.height(10.dp))
+
+                        // Emergency SOS + Bihar Document QR Scanner Action Row
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                color = Color(0xFFC62828),
+                                shape = RoundedCornerShape(16.dp),
+                                shadowElevation = 3.dp,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .border(1.dp, PureWhite.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable(onClick = onOpenSosSheet)
+                                    .testTag("home_sos_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(PureWhite.copy(alpha = 0.22f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Emergency,
+                                            contentDescription = stringResource(R.string.action_sos_emergency),
+                                            tint = PureWhite,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Column {
+                                        Text(
+                                            text = stringResource(R.string.action_sos_emergency),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = PureWhite,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "112 • 102 • 101",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = PureWhite.copy(alpha = 0.88f),
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+
+                            Surface(
+                                color = ForestElevated,
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .border(1.dp, BrightLimeGreen.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable(onClick = onOpenQrScanner)
+                                    .testTag("home_qr_scan_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(BrightLimeGreen.copy(alpha = 0.18f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.QrCodeScanner,
+                                            contentDescription = stringResource(R.string.action_scan_qr),
+                                            tint = BrightLimeGreen,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Column {
+                                        Text(
+                                            text = stringResource(R.string.action_scan_qr),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = PureWhite,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "Bihar Docs & Posters",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = BrightLimeGreen.copy(alpha = 0.9f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+
+                        // Interactive Tarapur Google Maps (Pin 813221) + Gemini Live Voice Conversation Row
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                color = ForestElevated,
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier
+                                    .weight(1.12f)
+                                    .heightIn(min = 48.dp)
+                                    .border(1.dp, BrightLimeGreen.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { onOpenTarapurMap(TarapurMapCategory.ALL) }
+                                    .testTag("home_tarapur_map_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(BrightLimeGreen),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Map,
+                                            contentDescription = stringResource(R.string.action_tarapur_map),
+                                            tint = DeepForestGreen,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.action_tarapur_map),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = PureWhite,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "16 Offices, Banks & Hospital",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = BrightLimeGreen.copy(alpha = 0.92f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+
+                            Surface(
+                                color = BrightLimeGreen,
+                                shape = RoundedCornerShape(16.dp),
+                                shadowElevation = 2.dp,
+                                modifier = Modifier
+                                    .weight(0.88f)
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable(onClick = onOpenLiveVoiceChat)
+                                    .testTag("home_live_voice_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(DeepForestGreen),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.RecordVoiceOver,
+                                            contentDescription = stringResource(R.string.action_live_voice),
+                                            tint = BrightLimeGreen,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.width(7.dp))
+                                    Column {
+                                        Text(
+                                            text = stringResource(R.string.action_live_voice),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = DeepForestGreen,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "बोलकर बात करें",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = DeepForestGreen.copy(alpha = 0.85f),
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+
+                        // Service Category Filter Chips Row (All, Health, Documents, Local Help, Government)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .testTag("home_service_category_row"),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            HomeServiceCategory.entries.forEach { cat ->
+                                val selected = selectedServiceCategory == cat
+                                val icon = when (cat) {
+                                    HomeServiceCategory.ALL -> Icons.Filled.Apps
+                                    HomeServiceCategory.HEALTH -> Icons.Filled.LocalHospital
+                                    HomeServiceCategory.DOCUMENTS -> Icons.Filled.Description
+                                    HomeServiceCategory.LOCAL_HELP -> Icons.Filled.Handshake
+                                    HomeServiceCategory.GOVERNMENT -> Icons.Filled.AccountBalance
+                                }
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onSelectServiceCategory(cat) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = icon,
+                                            contentDescription = cat.label,
+                                            tint = if (selected) DeepForestGreen else BrightLimeGreen,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = cat.label,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = BrightLimeGreen,
+                                        selectedLabelColor = DeepForestGreen,
+                                        containerColor = ForestElevated,
+                                        labelColor = PureWhite
+                                    ),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = selected,
+                                        borderColor = PureWhite.copy(alpha = 0.22f),
+                                        selectedBorderColor = BrightLimeGreen
+                                    ),
+                                    modifier = Modifier
+                                        .heightIn(min = 40.dp)
+                                        .testTag("home_service_chip_${cat.id}")
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+
+                        // Contextual Quick Services Tray when a specific Service Category chip is selected
+                        AnimatedVisibility(visible = selectedServiceCategory != HomeServiceCategory.ALL) {
+                            Column {
+                                HomeCategoryQuickServicesTray(
+                                    category = selectedServiceCategory,
+                                    onClearCategory = { onSelectServiceCategory(HomeServiceCategory.ALL) },
+                                    onOpenSarkariSection = onOpenSarkariSection,
+                                    onOpenSosSheet = onOpenSosSheet,
+                                    onOpenQrScanner = onOpenQrScanner,
+                                    onOpenTarapurMap = onOpenTarapurMap,
+                                    onOpenCreateTask = onOpenCreateTask,
+                                    onDialNumber = { number -> ExternalIntentHelper.dialHelpline(context, number) }
+                                )
+                                Spacer(Modifier.height(12.dp))
+                            }
+                        }
 
                         // Bright Lime Green (#BFE85A) Hero Card
                         HeroNeedHelpCard(
@@ -290,6 +630,19 @@ fun HomeScreen(
                         )
                     }
                 }
+            }
+
+            // 1.25 Live Official Updates Ticker (Tarapur NP, Munger NIC, Bihar Bhumi, Scholarship, Munger Univ, Bharti)
+            item {
+                HomeLiveOfficialUpdatesTicker(
+                    state = autoLiveUpdatesState,
+                    isOnline = isOnline,
+                    onOpenLatestUpdates = { onOpenSarkariSection(9) },
+                    onOpenOfficialSource = { url -> ExternalIntentHelper.openOfficialPortal(context, url) },
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .padding(top = 6.dp, bottom = 4.dp)
+                )
             }
 
             // 1.5 Quick Offline Guide Strip (highlighted automatically when internet is offline/unstable)
@@ -540,6 +893,7 @@ fun HomeScreen(
                                     onSearchQueryChange("")
                                     onAreaFilterChange("All Areas")
                                     onCategoryFilterChange("All")
+                                    onSelectServiceCategory(HomeServiceCategory.ALL)
                                 },
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = colors.primaryActionBg,
@@ -634,6 +988,276 @@ fun HomeScreen(
                                     style = MaterialTheme.typography.labelMedium,
                                     color = colors.limeTintFg,
                                     fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        }
+    }
+}
+
+private data class CategoryQuickShortcut(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val onClick: () -> Unit
+)
+
+@Composable
+private fun HomeCategoryQuickServicesTray(
+    category: HomeServiceCategory,
+    onClearCategory: () -> Unit,
+    onOpenSarkariSection: (Int) -> Unit,
+    onOpenSosSheet: () -> Unit,
+    onOpenQrScanner: () -> Unit,
+    onOpenTarapurMap: (TarapurMapCategory) -> Unit,
+    onOpenCreateTask: (String) -> Unit,
+    onDialNumber: (String) -> Unit
+) {
+    val colors = LocalTarapurColors.current
+    val shortcuts = when (category) {
+        HomeServiceCategory.HEALTH -> listOf(
+            CategoryQuickShortcut(
+                id = "health_map",
+                title = "Hospital on Map",
+                subtitle = "Route & 1-Tap Call",
+                icon = Icons.Filled.Map,
+                onClick = { onOpenTarapurMap(TarapurMapCategory.HOSPITAL) }
+            ),
+            CategoryQuickShortcut(
+                id = "health_hospital",
+                title = "Anumandal Hospital",
+                subtitle = "Tarapur OPD & Health Seva",
+                icon = Icons.Filled.LocalHospital,
+                onClick = { onOpenSarkariSection(0) }
+            ),
+            CategoryQuickShortcut(
+                id = "health_ambulance",
+                title = "Ambulance 102",
+                subtitle = "1-Tap Free Dial",
+                icon = Icons.Filled.Call,
+                onClick = { onDialNumber("102") }
+            ),
+            CategoryQuickShortcut(
+                id = "health_blood",
+                title = "Urgent Blood",
+                subtitle = "₹0 Free Donor Alert",
+                icon = Icons.Filled.Bloodtype,
+                onClick = { onOpenCreateTask(TarapurConstants.CATEGORY_URGENT_BLOOD) }
+            ),
+            CategoryQuickShortcut(
+                id = "health_sos",
+                title = "Emergency SOS",
+                subtitle = "112 • 102 • 104",
+                icon = Icons.Filled.Emergency,
+                onClick = onOpenSosSheet
+            )
+        )
+        HomeServiceCategory.DOCUMENTS -> listOf(
+            CategoryQuickShortcut(
+                id = "docs_csc_map",
+                title = "CSC / Seva on Map",
+                subtitle = "Tarapur 813221 Centers",
+                icon = Icons.Filled.Map,
+                onClick = { onOpenTarapurMap(TarapurMapCategory.CSC_SEVA) }
+            ),
+            CategoryQuickShortcut(
+                id = "docs_rtps",
+                title = "RTPS Certificates",
+                subtitle = "Jati, Aay, Niwas",
+                icon = Icons.Filled.Description,
+                onClick = { onOpenSarkariSection(3) }
+            ),
+            CategoryQuickShortcut(
+                id = "docs_id",
+                title = "ID / PAN / Passport",
+                subtitle = "Aadhaar & Ration Card",
+                icon = Icons.Filled.VerifiedUser,
+                onClick = { onOpenSarkariSection(6) }
+            ),
+            CategoryQuickShortcut(
+                id = "docs_print",
+                title = "Form & Print (A4)",
+                subtitle = "Ready Hindi PDF Forms",
+                icon = Icons.Filled.DownloadDone,
+                onClick = { onOpenSarkariSection(7) }
+            ),
+            CategoryQuickShortcut(
+                id = "docs_qr",
+                title = "Scan Doc QR",
+                subtitle = "Verify Bihar Portal",
+                icon = Icons.Filled.QrCodeScanner,
+                onClick = onOpenQrScanner
+            )
+        )
+        HomeServiceCategory.LOCAL_HELP -> listOf(
+            CategoryQuickShortcut(
+                id = "help_quick",
+                title = "Quick Help Task",
+                subtitle = "Nearby Tarapur Helpers",
+                icon = Icons.Filled.Bolt,
+                onClick = { onOpenCreateTask(TarapurConstants.CATEGORY_QUICK_HELP) }
+            ),
+            CategoryQuickShortcut(
+                id = "help_delivery",
+                title = "Pickup & Delivery",
+                subtitle = "Tarapur Bazar to Village",
+                icon = Icons.Filled.LocalShipping,
+                onClick = { onOpenCreateTask(TarapurConstants.CATEGORY_PICKUP_DELIVERY) }
+            ),
+            CategoryQuickShortcut(
+                id = "help_repair",
+                title = "Repair & Tech",
+                subtitle = "Electrician, Plumber, Phone",
+                icon = Icons.Filled.Build,
+                onClick = { onOpenCreateTask(TarapurConstants.CATEGORY_REPAIR_TECH) }
+            )
+        )
+        HomeServiceCategory.GOVERNMENT -> listOf(
+            CategoryQuickShortcut(
+                id = "gov_map",
+                title = "Offices on Map",
+                subtitle = "Block, SDO, Police, NP",
+                icon = Icons.Filled.Map,
+                onClick = { onOpenTarapurMap(TarapurMapCategory.BLOCK_GOV) }
+            ),
+            CategoryQuickShortcut(
+                id = "gov_np",
+                title = "Nagar Panchayat",
+                subtitle = "17 Wards & Complaints",
+                icon = Icons.Filled.AccountBalance,
+                onClick = { onOpenSarkariSection(1) }
+            ),
+            CategoryQuickShortcut(
+                id = "gov_jameen",
+                title = "Jameen / Bhumi",
+                subtitle = "Dakhil Kharij & Lagan",
+                icon = Icons.Filled.Description,
+                onClick = { onOpenSarkariSection(2) }
+            ),
+            CategoryQuickShortcut(
+                id = "gov_sdm",
+                title = "SDM / DM Portal",
+                subtitle = "Lok Shikayat & Officers",
+                icon = Icons.Filled.Shield,
+                onClick = { onOpenSarkariSection(4) }
+            ),
+            CategoryQuickShortcut(
+                id = "gov_qr",
+                title = "Scan Poster QR",
+                subtitle = "Open Official Link",
+                icon = Icons.Filled.QrCodeScanner,
+                onClick = onOpenQrScanner
+            )
+        )
+        HomeServiceCategory.ALL -> emptyList()
+    }
+
+    Surface(
+        color = colors.cardSurface,
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(20.dp))
+            .testTag("home_category_quick_tray_${category.id}")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${category.label} • ${category.hindiLabel}",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.headingAccent,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "Quick Tarapur services & filtered community feed",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.inkSecondary
+                    )
+                }
+                Surface(
+                    color = colors.limeTintBg,
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable(onClick = onClearCategory)
+                        .testTag("home_category_clear_button")
+                ) {
+                    Text(
+                        text = "Show All",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.limeTintFg,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                shortcuts.forEach { item ->
+                    Surface(
+                        color = colors.canvas,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .width(156.dp)
+                            .border(1.dp, colors.cardBorder, RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(onClick = item.onClick)
+                            .testTag("home_quick_shortcut_${item.id}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.limeTintBg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = item.icon,
+                                    contentDescription = item.title,
+                                    tint = colors.limeTintFg,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.title,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.inkPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = item.subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.inkSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }

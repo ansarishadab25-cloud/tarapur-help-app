@@ -4,9 +4,14 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AiShikayatResult
+import com.example.data.BiharNoticeAlert
+import com.example.data.CachedLiveUpdatesBundle
 import com.example.data.CivicComplaint
 import com.example.data.HelpTask
 import com.example.data.HelperApplication
+import com.example.data.LiveBiharSearchResult
+import com.example.data.LiveOfficialUpdateItem
+import com.example.data.LiveOfficialUpdatesCacheStore
 import com.example.data.ShikayatAiService
 import com.example.data.SupportUpiSettings
 import com.example.data.TarapurAiAssistantResult
@@ -14,8 +19,15 @@ import com.example.data.TarapurAiAssistantService
 import com.example.data.TarapurConstants
 import com.example.data.TarapurRepository
 import com.example.data.UserProfile
+import com.example.data.cache.AiQueryCacheEntity
+import com.example.data.cache.AiQueryCacheRepository
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -50,6 +62,24 @@ sealed interface AiAssistantUiState {
     data class Error(val message: String) : AiAssistantUiState
 }
 
+sealed interface LiveBiharSearchUiState {
+    data object Idle : LiveBiharSearchUiState
+    data object Loading : LiveBiharSearchUiState
+    data class Success(val result: LiveBiharSearchResult) : LiveBiharSearchUiState
+    data class Error(val message: String) : LiveBiharSearchUiState
+}
+
+data class AutoLiveUpdatesUiState(
+    val items: List<LiveOfficialUpdateItem> = LiveOfficialUpdatesCacheStore.DEFAULT_VERIFIED_FALLBACK_ITEMS,
+    val lastUpdatedLabel: String = "Verified Portals",
+    val fetchedAtMillis: Long = 0L,
+    val isRefreshing: Boolean = false,
+    val isFromCache: Boolean = false,
+    val usedLiveGoogleSearch: Boolean = false,
+    val isOfflineFallback: Boolean = false,
+    val statusNote: String? = null
+)
+
 enum class MainTab {
     HOME,
     SARKARI_SEVA,
@@ -57,8 +87,22 @@ enum class MainTab {
     PROFILE
 }
 
+enum class HomeServiceCategory(
+    val id: String,
+    val label: String,
+    val hindiLabel: String
+) {
+    ALL("all", "All", "सभी"),
+    HEALTH("health", "Health", "स्वास्थ्य"),
+    DOCUMENTS("documents", "Documents", "दस्तावेज़"),
+    LOCAL_HELP("local_help", "Local Help", "लोकल हेल्प"),
+    GOVERNMENT("government", "Government", "सरकारी सेवा")
+}
+
 class TarapurViewModel(
     private val repository: TarapurRepository,
+    private val aiQueryCacheRepository: AiQueryCacheRepository? = null,
+    private val liveUpdatesCacheStore: LiveOfficialUpdatesCacheStore? = null,
     val currentUserId: String?,
     val authDisplayName: String,
     val authEmail: String
@@ -66,14 +110,49 @@ class TarapurViewModel(
 
     val isGuest: Boolean get() = currentUserId.isNullOrBlank()
 
+    private data class NavEntry(
+        val tab: MainTab,
+        val sarkariSubTab: Int,
+        val myTasksSubTab: Int
+    )
+
     private val _selectedTab = MutableStateFlow(MainTab.HOME)
     val selectedTab: StateFlow<MainTab> = _selectedTab.asStateFlow()
 
     private val _myTasksSubTab = MutableStateFlow(0) // 0=Helping Others, 1=My Posted Tasks, 2=Meri Shikayatein
     val myTasksSubTab: StateFlow<Int> = _myTasksSubTab.asStateFlow()
 
-    private val _sarkariSubTab = MutableStateFlow(0) // 0=Essentials, 1=NP, 2=Jameen, 3=Block, 4=SDM/DM, 5=Offline Guide
+    private val _sarkariSubTab = MutableStateFlow(0) // 0=Essentials, 1=NP, 2=Jameen, 3=Block, 4=SDM/DM, 5=Offline Guide, ...
     val sarkariSubTab: StateFlow<Int> = _sarkariSubTab.asStateFlow()
+
+    private val navBackStack = ArrayDeque<NavEntry>()
+    private val _canNavigateBack = MutableStateFlow(false)
+    val canNavigateBack: StateFlow<Boolean> = _canNavigateBack.asStateFlow()
+
+    private fun currentNavEntry(): NavEntry = NavEntry(
+        tab = _selectedTab.value,
+        sarkariSubTab = _sarkariSubTab.value,
+        myTasksSubTab = _myTasksSubTab.value
+    )
+
+    private fun updateCanNavigateBack() {
+        val current = currentNavEntry()
+        _canNavigateBack.value = navBackStack.isNotEmpty() ||
+            current.tab != MainTab.HOME ||
+            (current.tab == MainTab.SARKARI_SEVA && current.sarkariSubTab != 0) ||
+            (current.tab == MainTab.MY_TASKS && current.myTasksSubTab != 0)
+    }
+
+    private fun pushCurrentToBackStackIfChanged(target: NavEntry) {
+        val current = currentNavEntry()
+        if (current == target) return
+        if (navBackStack.lastOrNull() != current) {
+            navBackStack.addLast(current)
+            while (navBackStack.size > 30) {
+                navBackStack.removeFirst()
+            }
+        }
+    }
 
     // Search & filter state for Nearby Opportunities
     private val _searchQuery = MutableStateFlow("")
@@ -85,6 +164,18 @@ class TarapurViewModel(
     private val _selectedCategoryFilter = MutableStateFlow("All")
     val selectedCategoryFilter: StateFlow<String> = _selectedCategoryFilter.asStateFlow()
 
+    private val _selectedHomeServiceCategory = MutableStateFlow(HomeServiceCategory.ALL)
+    val selectedHomeServiceCategory: StateFlow<HomeServiceCategory> = _selectedHomeServiceCategory.asStateFlow()
+
+    private val _isRefreshingHome = MutableStateFlow(false)
+    val isRefreshingHome: StateFlow<Boolean> = _isRefreshingHome.asStateFlow()
+
+    private val _isRefreshingSarkari = MutableStateFlow(false)
+    val isRefreshingSarkari: StateFlow<Boolean> = _isRefreshingSarkari.asStateFlow()
+
+    private val _manualRefreshedTasks = MutableStateFlow<List<HelpTask>?>(null)
+    private val _manualRefreshedNotices = MutableStateFlow<List<BiharNoticeAlert>?>(null)
+
     private val _isSubmitting = MutableStateFlow(false)
     val isSubmitting: StateFlow<Boolean> = _isSubmitting.asStateFlow()
 
@@ -95,6 +186,51 @@ class TarapurViewModel(
     private val tarapurAiAssistantService = TarapurAiAssistantService()
     private val _aiAssistantState = MutableStateFlow<AiAssistantUiState>(AiAssistantUiState.Idle)
     val aiAssistantState: StateFlow<AiAssistantUiState> = _aiAssistantState.asStateFlow()
+    private var aiAssistantJob: Job? = null
+
+    private val _liveBiharSearchState = MutableStateFlow<LiveBiharSearchUiState>(LiveBiharSearchUiState.Idle)
+    val liveBiharSearchState: StateFlow<LiveBiharSearchUiState> = _liveBiharSearchState.asStateFlow()
+    private var liveBiharSearchJob: Job? = null
+
+    private val _autoLiveUpdatesState = MutableStateFlow(AutoLiveUpdatesUiState())
+    val autoLiveUpdatesState: StateFlow<AutoLiveUpdatesUiState> = _autoLiveUpdatesState.asStateFlow()
+    private var cachedLiveUpdatesBundle: CachedLiveUpdatesBundle? = null
+    private var hasLoadedLocalLiveCache: Boolean = false
+    private var autoLiveUpdatesJob: Job? = null
+
+    private val aiExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.e(TAG, "Uncaught AI coroutine error safely contained", throwable)
+        _aiAssistantState.value = AiAssistantUiState.Error(
+            "AI सहायक में अस्थायी समस्या आई। कृपया दोबारा प्रयास करें।"
+        )
+    }
+
+    val frequentCachedQueries: StateFlow<List<String>> = (
+        aiQueryCacheRepository?.frequentQueries
+            ?.map { list -> list.map { it.originalQuery } }
+            ?.catch { err ->
+                Log.w(TAG, "Error observing frequent cached queries", err)
+                emit(emptyList())
+            }
+            ?: flowOf(emptyList())
+        ).stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    val recentSearches: StateFlow<List<AiQueryCacheEntity>> = (
+        aiQueryCacheRepository?.recentSearches
+            ?.catch { err ->
+                Log.w(TAG, "Error observing recent searches", err)
+                emit(emptyList())
+            }
+            ?: flowOf(emptyList())
+        ).stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
 
     private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
@@ -106,6 +242,22 @@ class TarapurViewModel(
                     userId = currentUserId,
                     displayName = authDisplayName,
                     email = authEmail
+                )
+            }
+        }
+        viewModelScope.launch {
+            val saved = liveUpdatesCacheStore?.loadCachedBundle()
+            hasLoadedLocalLiveCache = true
+            if (saved != null && saved.items.isNotEmpty()) {
+                cachedLiveUpdatesBundle = saved
+                _autoLiveUpdatesState.value = AutoLiveUpdatesUiState(
+                    items = saved.items,
+                    lastUpdatedLabel = saved.formattedLastUpdatedTime(),
+                    fetchedAtMillis = saved.fetchedAtMillis,
+                    isRefreshing = false,
+                    isFromCache = true,
+                    usedLiveGoogleSearch = saved.usedLiveGoogleSearch,
+                    isOfflineFallback = false
                 )
             }
         }
@@ -135,6 +287,24 @@ class TarapurViewModel(
             initialValue = SupportUpiSettings()
         )
 
+    val liveBiharNotices: StateFlow<List<BiharNoticeAlert>> = combine(
+        repository.observeActiveBiharNotices().catch { emit(emptyList()) },
+        _manualRefreshedNotices
+    ) { live, refreshed ->
+        val merged = linkedMapOf<String, BiharNoticeAlert>()
+        refreshed.orEmpty().forEach { merged[it.id] = it }
+        live.forEach { merged[it.id] = it }
+        merged.values.sortedWith(
+            compareByDescending<BiharNoticeAlert> { it.pinned }
+                .thenByDescending { it.urgent }
+                .thenByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = emptyList()
+    )
+
     // Public approved feed works in BOTH Guest Mode and Signed-In Mode
     private val liveApprovedTasksState: StateFlow<UiState<List<HelpTask>>> = repository.observeApprovedTasks()
         .map<List<HelpTask>, UiState<List<HelpTask>>> { UiState.Success(it) }
@@ -149,21 +319,31 @@ class TarapurViewModel(
             initialValue = UiState.Loading
         )
 
-    // Combine live Firestore approved tasks with Tarapur demo tasks + search/area/category filters
-    val filteredOpportunities: StateFlow<UiState<List<HelpTask>>> = combine(
+    private val mergedApprovedTasks: Flow<List<HelpTask>> = combine(
         liveApprovedTasksState,
-        _searchQuery,
-        _selectedAreaFilter,
-        _selectedCategoryFilter
-    ) { state, query, area, category ->
-        when (state) {
-            is UiState.Loading -> UiState.Success(filterTasks(TarapurConstants.DEMO_TARAPUR_TASKS, query, area, category))
-            is UiState.Error -> UiState.Success(filterTasks(TarapurConstants.DEMO_TARAPUR_TASKS, query, area, category))
-            is UiState.Success -> {
-                val combined = state.data + TarapurConstants.DEMO_TARAPUR_TASKS
-                UiState.Success(filterTasks(combined, query, area, category))
+        _manualRefreshedTasks
+    ) { liveState, refreshed ->
+        val liveList = (liveState as? UiState.Success)?.data.orEmpty()
+        val combinedMap = linkedMapOf<String, HelpTask>()
+        refreshed.orEmpty().forEach { combinedMap[it.id] = it }
+        liveList.forEach { combinedMap[it.id] = it }
+        TarapurConstants.DEMO_TARAPUR_TASKS.forEach { demo ->
+            if (!combinedMap.containsKey(demo.id)) {
+                combinedMap[demo.id] = demo
             }
         }
+        combinedMap.values.toList()
+    }
+
+    // Combine live Firestore approved tasks with Tarapur demo tasks + search/area/category/service filters
+    val filteredOpportunities: StateFlow<UiState<List<HelpTask>>> = combine(
+        mergedApprovedTasks,
+        _searchQuery,
+        _selectedAreaFilter,
+        _selectedCategoryFilter,
+        _selectedHomeServiceCategory
+    ) { allTasks, query, area, category, serviceCategory ->
+        UiState.Success(filterTasks(allTasks, query, area, category, serviceCategory))
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
@@ -234,26 +414,104 @@ class TarapurViewModel(
         initialValue = if (currentUserId.isNullOrBlank()) UiState.Success(emptyList()) else UiState.Loading
     )
 
-    fun selectTab(tab: MainTab) {
+    fun selectTab(tab: MainTab, recordHistory: Boolean = true) {
+        val target = NavEntry(
+            tab = tab,
+            sarkariSubTab = _sarkariSubTab.value,
+            myTasksSubTab = _myTasksSubTab.value
+        )
+        if (recordHistory) {
+            pushCurrentToBackStackIfChanged(target)
+        }
         _selectedTab.value = tab
+        if (tab == MainTab.HOME && !recordHistory) {
+            navBackStack.clear()
+        }
+        updateCanNavigateBack()
     }
 
     fun openMeriShikayatein() {
+        val target = NavEntry(
+            tab = MainTab.MY_TASKS,
+            sarkariSubTab = _sarkariSubTab.value,
+            myTasksSubTab = 2
+        )
+        pushCurrentToBackStackIfChanged(target)
         _myTasksSubTab.value = 2
         _selectedTab.value = MainTab.MY_TASKS
+        updateCanNavigateBack()
     }
 
     fun selectMyTasksSubTab(index: Int) {
-        _myTasksSubTab.value = index.coerceIn(0, 2)
+        val clamped = index.coerceIn(0, 2)
+        val target = NavEntry(
+            tab = _selectedTab.value,
+            sarkariSubTab = _sarkariSubTab.value,
+            myTasksSubTab = clamped
+        )
+        pushCurrentToBackStackIfChanged(target)
+        _myTasksSubTab.value = clamped
+        updateCanNavigateBack()
     }
 
     fun selectSarkariSubTab(index: Int) {
-        _sarkariSubTab.value = index.coerceIn(0, 5)
+        val clamped = index.coerceIn(0, 11)
+        val target = NavEntry(
+            tab = _selectedTab.value,
+            sarkariSubTab = clamped,
+            myTasksSubTab = _myTasksSubTab.value
+        )
+        pushCurrentToBackStackIfChanged(target)
+        _sarkariSubTab.value = clamped
+        updateCanNavigateBack()
     }
 
     fun openOfflineGuide() {
-        _sarkariSubTab.value = 5
+        openSarkariSection(5)
+    }
+
+    fun openSarkariSection(subTab: Int) {
+        val clamped = subTab.coerceIn(0, 11)
+        val target = NavEntry(
+            tab = MainTab.SARKARI_SEVA,
+            sarkariSubTab = clamped,
+            myTasksSubTab = _myTasksSubTab.value
+        )
+        pushCurrentToBackStackIfChanged(target)
+        _sarkariSubTab.value = clamped
         _selectedTab.value = MainTab.SARKARI_SEVA
+        updateCanNavigateBack()
+    }
+
+    fun navigateBack(): Boolean {
+        val current = currentNavEntry()
+        while (navBackStack.isNotEmpty()) {
+            val previous = navBackStack.removeLast()
+            if (previous != current) {
+                _selectedTab.value = previous.tab
+                _sarkariSubTab.value = previous.sarkariSubTab
+                _myTasksSubTab.value = previous.myTasksSubTab
+                updateCanNavigateBack()
+                return true
+            }
+        }
+        if (_selectedTab.value == MainTab.SARKARI_SEVA && _sarkariSubTab.value != 0) {
+            _sarkariSubTab.value = 0
+            updateCanNavigateBack()
+            return true
+        }
+        if (_selectedTab.value == MainTab.MY_TASKS && _myTasksSubTab.value != 0) {
+            _myTasksSubTab.value = 0
+            updateCanNavigateBack()
+            return true
+        }
+        if (_selectedTab.value != MainTab.HOME) {
+            _selectedTab.value = MainTab.HOME
+            updateCanNavigateBack()
+            return true
+        }
+        updateCanNavigateBack()
+        return false
     }
 
     fun updateSearchQuery(query: String) {
@@ -266,6 +524,63 @@ class TarapurViewModel(
 
     fun updateCategoryFilter(category: String) {
         _selectedCategoryFilter.value = category
+    }
+
+    fun selectHomeServiceCategory(category: HomeServiceCategory) {
+        _selectedHomeServiceCategory.value = category
+    }
+
+    fun refreshHomeFeed(isOnline: Boolean) {
+        if (_isRefreshingHome.value) return
+        viewModelScope.launch {
+            _isRefreshingHome.value = true
+            try {
+                if (!isOnline) {
+                    delay(350L)
+                    _snackbarMessages.tryEmit("Offline mode — Saved Tarapur tasks dikh rahe hain.")
+                } else {
+                    val result = repository.refreshApprovedTasksFromServer()
+                    result.onSuccess { freshTasks ->
+                        _manualRefreshedTasks.value = freshTasks
+                        _snackbarMessages.tryEmit("Tarapur community help requests updated!")
+                    }.onFailure {
+                        _snackbarMessages.tryEmit("Latest tasks sync nahi ho paye — saved feed dikh raha hai.")
+                    }
+                    ensureAutoLiveUpdatesLoaded(isOnline = true, forceRefresh = false)
+                }
+            } finally {
+                _isRefreshingHome.value = false
+            }
+        }
+    }
+
+    fun refreshSarkariHub(isOnline: Boolean, onRefreshOfflineGuide: () -> Unit = {}) {
+        if (_isRefreshingSarkari.value) return
+        viewModelScope.launch {
+            _isRefreshingSarkari.value = true
+            try {
+                if (!isOnline) {
+                    delay(350L)
+                    _snackbarMessages.tryEmit("Offline mode — Saved Tarapur Sarkari Seva data up-to-date hai.")
+                } else {
+                    val noticesResult = repository.refreshActiveBiharNoticesFromServer()
+                    runCatching { onRefreshOfflineGuide() }
+                    if (_sarkariSubTab.value == 9) {
+                        ensureAutoLiveUpdatesLoaded(isOnline = true, forceRefresh = true)
+                    } else {
+                        ensureAutoLiveUpdatesLoaded(isOnline = true, forceRefresh = false)
+                    }
+                    noticesResult.onSuccess { freshNotices ->
+                        _manualRefreshedNotices.value = freshNotices
+                        _snackbarMessages.tryEmit("Sarkari Seva & Bihar notices updated!")
+                    }.onFailure {
+                        _snackbarMessages.tryEmit("Sarkari Seva refreshed (offline cache active).")
+                    }
+                }
+            } finally {
+                _isRefreshingSarkari.value = false
+            }
+        }
     }
 
     fun isCurrentUserBlocked(): Boolean {
@@ -440,8 +755,152 @@ class TarapurViewModel(
         _aiShikayatState.value = AiShikayatUiState.Idle
     }
 
-    fun askTarapurAiAssistant(query: String) {
-        if (_aiAssistantState.value is AiAssistantUiState.Loading) return
+    fun ensureAutoLiveUpdatesLoaded(isOnline: Boolean, forceRefresh: Boolean = false) {
+        if (_autoLiveUpdatesState.value.isRefreshing && !forceRefresh) return
+        if (forceRefresh) {
+            autoLiveUpdatesJob?.cancel()
+        } else if (autoLiveUpdatesJob?.isActive == true) {
+            return
+        }
+
+        autoLiveUpdatesJob = viewModelScope.launch(aiExceptionHandler) {
+            // Ensure local DataStore cache is checked before deciding whether to call Gemini API
+            if (!hasLoadedLocalLiveCache) {
+                val saved = liveUpdatesCacheStore?.loadCachedBundle()
+                hasLoadedLocalLiveCache = true
+                if (saved != null && saved.items.isNotEmpty()) {
+                    cachedLiveUpdatesBundle = saved
+                    _autoLiveUpdatesState.value = AutoLiveUpdatesUiState(
+                        items = saved.items,
+                        lastUpdatedLabel = saved.formattedLastUpdatedTime(),
+                        fetchedAtMillis = saved.fetchedAtMillis,
+                        isRefreshing = false,
+                        isFromCache = true,
+                        usedLiveGoogleSearch = saved.usedLiveGoogleSearch,
+                        isOfflineFallback = !isOnline
+                    )
+                }
+            }
+
+            val existing = cachedLiveUpdatesBundle
+            if (!forceRefresh && existing != null && existing.isFresh()) {
+                _autoLiveUpdatesState.value = _autoLiveUpdatesState.value.copy(
+                    items = existing.items,
+                    lastUpdatedLabel = existing.formattedLastUpdatedTime(),
+                    fetchedAtMillis = existing.fetchedAtMillis,
+                    isRefreshing = false,
+                    isFromCache = true,
+                    usedLiveGoogleSearch = existing.usedLiveGoogleSearch,
+                    isOfflineFallback = !isOnline,
+                    statusNote = null
+                )
+                return@launch
+            }
+
+            if (!isOnline) {
+                val offlineItems = existing?.items?.takeIf { it.isNotEmpty() }
+                    ?: LiveOfficialUpdatesCacheStore.DEFAULT_VERIFIED_FALLBACK_ITEMS
+                val label = existing?.formattedLastUpdatedTime() ?: "Offline Official Directory"
+                _autoLiveUpdatesState.value = _autoLiveUpdatesState.value.copy(
+                    items = offlineItems,
+                    lastUpdatedLabel = label,
+                    fetchedAtMillis = existing?.fetchedAtMillis ?: 0L,
+                    isRefreshing = false,
+                    isFromCache = existing != null,
+                    isOfflineFallback = true,
+                    statusNote = "इंटरनेट उपलब्ध नहीं है — पिछला सेव किया गया अपडेट और आधिकारिक पोर्टल लिंक दिख रहे हैं।"
+                )
+                if (forceRefresh) {
+                    _snackbarMessages.tryEmit("Offline mode: पिछला cached अपडेट व आधिकारिक पोर्टल लिंक उपलब्ध हैं।")
+                }
+                return@launch
+            }
+
+            _autoLiveUpdatesState.value = _autoLiveUpdatesState.value.copy(
+                isRefreshing = true,
+                isOfflineFallback = false,
+                statusNote = null
+            )
+
+            val res = tarapurAiAssistantService.fetchAutoLiveOfficialUpdates()
+            res.onSuccess { freshBundle ->
+                cachedLiveUpdatesBundle = freshBundle
+                liveUpdatesCacheStore?.saveBundle(freshBundle)
+                _autoLiveUpdatesState.value = AutoLiveUpdatesUiState(
+                    items = freshBundle.items,
+                    lastUpdatedLabel = freshBundle.formattedLastUpdatedTime(),
+                    fetchedAtMillis = freshBundle.fetchedAtMillis,
+                    isRefreshing = false,
+                    isFromCache = false,
+                    usedLiveGoogleSearch = freshBundle.usedLiveGoogleSearch,
+                    isOfflineFallback = false,
+                    statusNote = if (freshBundle.usedLiveGoogleSearch) {
+                        null
+                    } else {
+                        "Verified Official Portals सक्रिय हैं — ताज़ा Google Search के लिए AI Studio Secrets में GEMINI_API_KEY सेट करें।"
+                    }
+                )
+                if (forceRefresh) {
+                    _snackbarMessages.tryEmit(
+                        if (freshBundle.usedLiveGoogleSearch) {
+                            "ताज़ा आधिकारिक Bihar व Tarapur अपडेट्स Google Search से लोड हो गए!"
+                        } else {
+                            "सत्यापित आधिकारिक बिहार व तारापुर पोर्टल अपडेट हो गए!"
+                        }
+                    )
+                }
+            }.onFailure { err ->
+                val fallbackItems = existing?.items?.takeIf { it.isNotEmpty() }
+                    ?: LiveOfficialUpdatesCacheStore.DEFAULT_VERIFIED_FALLBACK_ITEMS
+                _autoLiveUpdatesState.value = _autoLiveUpdatesState.value.copy(
+                    items = fallbackItems,
+                    lastUpdatedLabel = existing?.formattedLastUpdatedTime() ?: "Verified Portals",
+                    isRefreshing = false,
+                    isFromCache = existing != null,
+                    isOfflineFallback = true,
+                    statusNote = "लाइव सर्च में अस्थायी समस्या आई — सेव किए गए अपडेट व आधिकारिक पोर्टल नीचे उपलब्ध हैं।"
+                )
+                if (forceRefresh) {
+                    _snackbarMessages.tryEmit(err.message ?: "ताज़ा अपडेट लाने में समस्या आई — सेव अपडेट दिख रहे हैं।")
+                }
+            }
+        }
+    }
+
+    fun searchLatestBiharUpdatesWithGoogleGrounding(query: String) {
+        val cleaned = query.trim()
+        if (cleaned.length < 3) return
+        liveBiharSearchJob?.cancel()
+        liveBiharSearchJob = viewModelScope.launch(aiExceptionHandler) {
+            _liveBiharSearchState.value = LiveBiharSearchUiState.Loading
+            try {
+                val res = tarapurAiAssistantService.searchLatestBiharUpdates(cleaned)
+                res.onSuccess { liveResult ->
+                    _liveBiharSearchState.value = LiveBiharSearchUiState.Success(liveResult)
+                }.onFailure { err ->
+                    _liveBiharSearchState.value = LiveBiharSearchUiState.Error(
+                        err.message ?: "ताज़ा बिहार अपडेट खोजने में समस्या आई। कृपया दोबारा प्रयास करें।"
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Log.e(TAG, "Live Bihar Search grounding error", t)
+                _liveBiharSearchState.value = LiveBiharSearchUiState.Error(
+                    "ताज़ा अपडेट खोजने में अस्थायी समस्या आई। कृपया दोबारा कोशिश करें।"
+                )
+            }
+        }
+    }
+
+    fun resetLiveBiharSearch() {
+        liveBiharSearchJob?.cancel()
+        _liveBiharSearchState.value = LiveBiharSearchUiState.Idle
+    }
+
+    fun askTarapurAiAssistant(query: String, forceRefresh: Boolean = false) {
+        val cleaned = query.trim()
+        if (cleaned.length < 3) return
         val profile = (userProfileState.value as? UiState.Success)?.data
         val safeName = profile?.kycFullName?.takeIf { it.isNotBlank() }
             ?: profile?.displayName?.takeIf { it.isNotBlank() }
@@ -450,26 +909,75 @@ class TarapurViewModel(
         val safeWard = profile?.preferredArea?.takeIf { it.isNotBlank() }
             ?: TarapurConstants.AREAS.first()
 
-        viewModelScope.launch {
-            _aiAssistantState.value = AiAssistantUiState.Loading
-            val result = tarapurAiAssistantService.askAssistant(
-                query = query,
-                applicantName = safeName,
-                mobileNumber = safeMobile,
-                wardOrVillage = safeWard
-            )
-            result.onSuccess { assistantResult ->
-                _aiAssistantState.value = AiAssistantUiState.Success(assistantResult)
-            }.onFailure { err ->
+        aiAssistantJob?.cancel()
+        aiAssistantJob = viewModelScope.launch(aiExceptionHandler) {
+            try {
+                // 1. Check local Room cache first for instant zero-network results
+                if (!forceRefresh && aiQueryCacheRepository != null) {
+                    val cached = runCatching {
+                        aiQueryCacheRepository.findCachedAnswer(cleaned)
+                    }.getOrNull()
+                    if (cached != null) {
+                        _aiAssistantState.value = AiAssistantUiState.Success(cached)
+                        return@launch
+                    }
+                }
+
+                // 2. Fetch fresh AI response (with verified local Tarapur knowledge fallback on API failure)
+                _aiAssistantState.value = AiAssistantUiState.Loading
+                val result = tarapurAiAssistantService.askAssistant(
+                    query = cleaned,
+                    applicantName = safeName,
+                    mobileNumber = safeMobile,
+                    wardOrVillage = safeWard
+                )
+                result.onSuccess { assistantResult ->
+                    if (aiQueryCacheRepository != null) {
+                        runCatching { aiQueryCacheRepository.saveAnswer(assistantResult) }
+                    }
+                    _aiAssistantState.value = AiAssistantUiState.Success(assistantResult)
+                }.onFailure { err ->
+                    if (err is CancellationException && err !is TimeoutCancellationException) throw err
+                    _aiAssistantState.value = AiAssistantUiState.Error(
+                        err.message ?: "AI सहायक अभी जवाब नहीं दे सका। कृपया दोबारा प्रयास करें।"
+                    )
+                }
+            } catch (e: CancellationException) {
+                if (e is TimeoutCancellationException) {
+                    _aiAssistantState.value = AiAssistantUiState.Error(
+                        "AI जवाब में समय लग गया। कृपया दोबारा प्रयास करें।"
+                    )
+                } else {
+                    throw e
+                }
+            } catch (t: Throwable) {
+                Log.e(TAG, "AI assistant search safely recovered from error", t)
                 _aiAssistantState.value = AiAssistantUiState.Error(
-                    err.message ?: "AI सहायक अभी जवाब नहीं दे सका। कृपया दोबारा प्रयास करें।"
+                    t.message ?: "AI सहायक में तकनीकी समस्या आई। कृपया दोबारा प्रयास करें।"
                 )
             }
         }
     }
 
     fun resetAiAssistantState() {
+        aiAssistantJob?.cancel()
+        aiAssistantJob = null
         _aiAssistantState.value = AiAssistantUiState.Idle
+    }
+
+    fun deleteRecentSearch(normalizedQuery: String) {
+        if (aiQueryCacheRepository == null) return
+        viewModelScope.launch {
+            runCatching { aiQueryCacheRepository.deleteSearch(normalizedQuery) }
+        }
+    }
+
+    fun clearAllRecentSearches() {
+        if (aiQueryCacheRepository == null) return
+        viewModelScope.launch {
+            runCatching { aiQueryCacheRepository.clearCache() }
+            _snackbarMessages.tryEmit("Recent AI searches cleared")
+        }
     }
 
     fun createComplaint(
@@ -615,12 +1123,45 @@ class TarapurViewModel(
         tasks: List<HelpTask>,
         query: String,
         area: String,
-        category: String
+        category: String,
+        serviceCategory: HomeServiceCategory
     ): List<HelpTask> {
         val q = query.trim().lowercase()
         return tasks.filter { task ->
             val matchesArea = area == "All Areas" || task.area.equals(area, ignoreCase = true)
             val matchesCategory = category == "All" || task.category.equals(category, ignoreCase = true)
+            val combinedText = "${task.title} ${task.description} ${task.category} ${task.hospitalName} ${task.bloodGroup}".lowercase()
+            val matchesServiceCategory = when (serviceCategory) {
+                HomeServiceCategory.ALL -> true
+                HomeServiceCategory.HEALTH ->
+                    task.category.equals(TarapurConstants.CATEGORY_URGENT_BLOOD, ignoreCase = true) ||
+                        "medicine" in combinedText ||
+                        "hospital" in combinedText ||
+                        "blood" in combinedText ||
+                        "medical" in combinedText ||
+                        "doctor" in combinedText
+                HomeServiceCategory.DOCUMENTS ->
+                    "document" in combinedText ||
+                        "photocopy" in combinedText ||
+                        "certificate" in combinedText ||
+                        "aadhaar" in combinedText ||
+                        "pan" in combinedText ||
+                        "form" in combinedText ||
+                        "submission" in combinedText
+                HomeServiceCategory.LOCAL_HELP ->
+                    task.category.equals(TarapurConstants.CATEGORY_QUICK_HELP, ignoreCase = true) ||
+                        task.category.equals(TarapurConstants.CATEGORY_PICKUP_DELIVERY, ignoreCase = true) ||
+                        task.category.equals(TarapurConstants.CATEGORY_REPAIR_TECH, ignoreCase = true)
+                HomeServiceCategory.GOVERNMENT ->
+                    "document" in combinedText ||
+                        "submission" in combinedText ||
+                        "block" in combinedText ||
+                        "ward" in combinedText ||
+                        "panchayat" in combinedText ||
+                        "govt" in combinedText ||
+                        "sarkari" in combinedText ||
+                        task.category.equals(TarapurConstants.CATEGORY_QUICK_HELP, ignoreCase = true)
+            }
             val matchesQuery = q.isEmpty() ||
                 task.title.lowercase().contains(q) ||
                 task.description.lowercase().contains(q) ||
@@ -629,7 +1170,7 @@ class TarapurViewModel(
                 task.posterName.lowercase().contains(q) ||
                 task.bloodGroup.lowercase().contains(q) ||
                 task.hospitalName.lowercase().contains(q)
-            matchesArea && matchesCategory && matchesQuery
+            matchesArea && matchesCategory && matchesServiceCategory && matchesQuery
         }
     }
 

@@ -1,7 +1,9 @@
 package com.example.ui.components
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
+import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -141,6 +143,37 @@ fun SmartShikayatModal(
     var partialSpeechText by remember { mutableStateOf("") }
     var voiceError by remember { mutableStateOf<String?>(null) }
 
+    val canUseSystemVoiceDialog = remember(context) {
+        HindiVoiceRecognizer.canLaunchSystemVoiceDialog(context)
+    }
+
+    val systemVoiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { activityResult ->
+        isListening = false
+        if (activityResult.resultCode == Activity.RESULT_OK) {
+            val cleanSpoken = activityResult.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+                .orEmpty()
+            if (cleanSpoken.isNotBlank()) {
+                voiceError = null
+                validationError = null
+                problemDetails = if (!hasUserEditedProblem && problemDetails == target.defaultProblemDetails) {
+                    hasUserEditedProblem = true
+                    cleanSpoken.take(900)
+                } else if (problemDetails.isBlank()) {
+                    hasUserEditedProblem = true
+                    cleanSpoken.take(900)
+                } else {
+                    hasUserEditedProblem = true
+                    "${problemDetails.trim()} $cleanSpoken".take(900)
+                }
+            }
+        }
+    }
+
     val voiceRecognizer = remember(context) {
         HindiVoiceRecognizer(
             context = context,
@@ -169,6 +202,20 @@ fun SmartShikayatModal(
             },
             onError = { errMessage ->
                 voiceError = errMessage
+            },
+            onFallbackToSystemDialog = {
+                if (canUseSystemVoiceDialog) {
+                    try {
+                        systemVoiceLauncher.launch(
+                            HindiVoiceRecognizer.buildRecognitionIntent(
+                                callingPackage = context.packageName,
+                                promptHindi = "अपनी शिकायत हिंदी या हिंग्लिश में बोलें..."
+                            )
+                        )
+                    } catch (_: Exception) {
+                        voiceError = "Voice popup khul nahi paya. Kripya neeche type karein."
+                    }
+                }
             }
         )
     }

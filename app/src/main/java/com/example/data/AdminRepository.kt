@@ -303,6 +303,161 @@ class AdminRepository(
         }
     }
 
+    // --- LIVE BIHAR & TARAPUR NOTICE ALERTS (Admin-only CRUD & Pin) ---
+
+    fun observeAllBiharNotices(): Flow<List<BiharNoticeAlert>> = flow {
+        requireAdmin()
+        emitAll(
+            db.collection("bihar_notices")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        BiharNoticeAlert::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedWith(
+                        compareByDescending<BiharNoticeAlert> { it.pinned }
+                            .thenByDescending { it.active }
+                            .thenByDescending { it.urgent }
+                            .thenByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
+                    )
+                }
+                .catch { error ->
+                    logAdminError(error, OperationType.LIST, "bihar_notices")
+                    throw error
+                }
+        )
+    }
+
+    suspend fun saveBiharNotice(
+        noticeId: String?,
+        title: String,
+        summary: String,
+        category: String,
+        deadlineText: String,
+        officialUrl: String,
+        urgent: Boolean,
+        pinned: Boolean,
+        active: Boolean
+    ): Result<Unit> {
+        val cleanTitle = title.trim()
+        val cleanSummary = summary.trim()
+        val cleanCategory = category.trim()
+        val cleanDeadline = deadlineText.trim()
+        val cleanUrl = officialUrl.trim()
+
+        return try {
+            requireAdmin()
+            require(cleanTitle.length in 3..140) {
+                "Notice Title 3 se 140 akshar ke beech hona chahiye."
+            }
+            require(cleanSummary.length in 5..600) {
+                "Notice Details 5 se 600 akshar ke beech honi chahiye."
+            }
+            require(cleanCategory in BiharNoticeCategory.ALL_CATEGORIES) {
+                "Kripya sahi category chunein."
+            }
+            require(cleanDeadline.length <= 80) {
+                "Deadline text 80 akshar se kam rakhein."
+            }
+            require(cleanUrl.length <= 300) {
+                "Portal URL 300 akshar se kam hona chahiye."
+            }
+            require(cleanUrl.isEmpty() || BiharNoticeCategory.OFFICIAL_URL_REGEX.matches(cleanUrl)) {
+                "Sirf official HTTPS (.gov.in / .ac.in / .nic.in) portal link hi allowed hai."
+            }
+
+            if (noticeId.isNullOrBlank()) {
+                val docRef = db.collection("bihar_notices").document()
+                val payload = mapOf(
+                    "title" to cleanTitle,
+                    "summary" to cleanSummary,
+                    "category" to cleanCategory,
+                    "deadlineText" to cleanDeadline,
+                    "officialUrl" to cleanUrl,
+                    "urgent" to urgent,
+                    "pinned" to pinned,
+                    "active" to active,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                docRef.set(payload).await()
+            } else {
+                val updates = mapOf(
+                    "title" to cleanTitle,
+                    "summary" to cleanSummary,
+                    "category" to cleanCategory,
+                    "deadlineText" to cleanDeadline,
+                    "officialUrl" to cleanUrl,
+                    "urgent" to urgent,
+                    "pinned" to pinned,
+                    "active" to active,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                db.collection("bihar_notices").document(noticeId).update(updates).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val op = if (noticeId.isNullOrBlank()) OperationType.CREATE else OperationType.UPDATE
+            val path = if (noticeId.isNullOrBlank()) "bihar_notices" else "bihar_notices/$noticeId"
+            handleFirestoreError(e, op, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleBiharNoticePinned(noticeId: String, pinned: Boolean): Result<Unit> {
+        val path = "bihar_notices/$noticeId"
+        return try {
+            requireAdmin()
+            db.collection("bihar_notices").document(noticeId).update(
+                mapOf(
+                    "pinned" to pinned,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleBiharNoticeActive(noticeId: String, active: Boolean): Result<Unit> {
+        val path = "bihar_notices/$noticeId"
+        return try {
+            requireAdmin()
+            db.collection("bihar_notices").document(noticeId).update(
+                mapOf(
+                    "active" to active,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteBiharNotice(noticeId: String): Result<Unit> {
+        val path = "bihar_notices/$noticeId"
+        return try {
+            requireAdmin()
+            db.collection("bihar_notices").document(noticeId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
     private fun logAdminError(error: Throwable, op: OperationType, path: String) {
         val firestoreError = generateSequence(error) { it.cause }
             .filterIsInstance<FirebaseFirestoreException>()

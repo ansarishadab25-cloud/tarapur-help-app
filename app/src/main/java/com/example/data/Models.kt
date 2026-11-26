@@ -374,3 +374,38 @@ data class SupportUpiSettings(
             "Yeh app Tarapur ke logon ke liye bilkul free hai. Agar aapko isse madad mili ho, to aap apni marzi se server aur seva chalane me chhota sa sahyog kar sakte hain."
     }
 }
+
+object BiharNoticeCategory {
+    const val SCHOLARSHIP = "Scholarship"
+    const val MUNGER_UNIVERSITY = "Munger University"
+    const val SARKARI_BHARTI = "Sarkari Bharti"
+    const val SARKARI_YOJANA = "Sarkari Yojana"
+    const val TARAPUR_LOCAL = "Tarapur Local"
+
+    val ALL_CATEGORIES = listOf(
+        SCHOLARSHIP,
+        MUNGER_UNIVERSITY,
+        SARKARI_BHARTI,
+        SARKARI_YOJANA,
+        TARAPUR_LOCAL
+    )
+
+    val OFFICIAL_URL_REGEX = Regex("^https://[a-zA-Z0-9.-]+\\.(gov\\.in|ac\\.in|nic\\.in)(/.*)?$")
+}
+
+@Keep
+@IgnoreExtraProperties
+data class BiharNoticeAlert(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val summary: String = "",
+    val category: String = BiharNoticeCategory.SCHOLARSHIP,
+    val deadlineText: String = "",
+    val officialUrl: String = "",
+    val urgent: Boolean = false,
+    val pinned: Boolean = false,
+    val active: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+

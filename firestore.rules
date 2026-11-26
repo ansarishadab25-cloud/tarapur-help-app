@@ -503,5 +503,64 @@ service cloud.firestore {
 
       allow delete: if docId == 'support_upi' && isAdmin();
     }
+
+    // 6. Live Bihar & Tarapur Official Notices (Public read for active==true; strict Admin-only CRUD & Pin)
+    function isValidBiharNoticeCategory(cat) {
+      return cat is string && cat in [
+        'Scholarship',
+        'Munger University',
+        'Sarkari Bharti',
+        'Sarkari Yojana',
+        'Tarapur Local'
+      ];
+    }
+
+    function isValidOfficialNoticeUrl(url) {
+      return url is string && url.size() <= 300 && (
+        url == '' ||
+        url.matches('^https://[a-zA-Z0-9.-]+\\.(gov\\.in|ac\\.in|nic\\.in)(/.*)?$')
+      );
+    }
+
+    function isValidBiharNotice(data) {
+      return data.title is string && data.title.size() >= 3 && data.title.size() <= 140 &&
+             data.summary is string && data.summary.size() >= 5 && data.summary.size() <= 600 &&
+             isValidBiharNoticeCategory(data.category) &&
+             data.deadlineText is string && data.deadlineText.size() <= 80 &&
+             isValidOfficialNoticeUrl(data.officialUrl) &&
+             data.urgent is bool &&
+             data.pinned is bool &&
+             data.active is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /bihar_notices/{noticeId} {
+      allow get: if isValidId(noticeId) && (isAdmin() || existing().active == true);
+      allow list: if isAdmin() || resource.data.active == true;
+
+      allow create: if isAdmin() &&
+                       isValidId(noticeId) &&
+                       isValidBiharNotice(incoming()) &&
+                       incoming().keys().hasAll([
+                         'title', 'summary', 'category', 'deadlineText', 'officialUrl',
+                         'urgent', 'pinned', 'active', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'title', 'summary', 'category', 'deadlineText', 'officialUrl',
+                         'urgent', 'pinned', 'active', 'createdAt', 'updatedAt'
+                       ]);
+
+      allow update: if isAdmin() &&
+                       isValidId(noticeId) &&
+                       isValidBiharNotice(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'summary', 'category', 'deadlineText', 'officialUrl',
+                         'urgent', 'pinned', 'active', 'updatedAt'
+                       ]);
+
+      allow delete: if isAdmin() && isValidId(noticeId);
+    }
   }
 }

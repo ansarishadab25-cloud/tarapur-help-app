@@ -1,0 +1,255 @@
+package com.example.data
+
+enum class LatestUpdatesFilter(val label: String) {
+    ALL("All"),
+    TARAPUR_MUNGER("Tarapur & Munger"),
+    LAND_BHUMI("Jameen / Bhumi"),
+    SCHOLARSHIP("Scholarship"),
+    MUNGER_UNIV("Munger Univ"),
+    BHARTI("Sarkari Bharti"),
+    YOJANA("Sarkari Yojana")
+}
+
+data class OfficialUpdatePortalCard(
+    val id: String,
+    val titleHindi: String,
+    val subtitle: String,
+    val badge: String,
+    val officialDomain: String,
+    val url: String,
+    val deadlinePill: String? = null,
+    val urgent: Boolean = false,
+    val reminderNote: String? = null,
+    val ctaLabel: String = "Open Official Portal"
+)
+
+object LatestBiharUpdatesData {
+
+    // 0A. Tarapur Nagar Panchayat & Munger District Official Portals
+    val TARAPUR_MUNGER_UPDATES: List<OfficialUpdatePortalCard> = listOf(
+        OfficialUpdatePortalCard(
+            id = "tarapur_np_official_portal",
+            titleHindi = "Tarapur Nagar Panchayat — Official Notices & Wards (01–17)",
+            subtitle = "तारापुर नगर पंचायत के ताज़ा नोटिस, Holding Tax, वार्ड विकास योजनाएँ, टेंडर व ऑनलाइन शिकायत सेवा।",
+            badge = "Tarapur NP",
+            officialDomain = "tarapurnagarpanchayat.in",
+            url = "https://www.tarapurnagarpanchayat.in/",
+            ctaLabel = "Open Tarapur NP Portal"
+        ),
+        OfficialUpdatePortalCard(
+            id = "munger_nic_official_portal",
+            titleHindi = "Munger District Official Portal (DM / SDO / Officers & Notices)",
+            subtitle = "मुंगेर जिला प्रशासन के ताज़ा आदेश, Recruitment/Tenders, अधिकारी संपर्क (Who's Who) व जनहित सूचनाएँ।",
+            badge = "Munger NIC",
+            officialDomain = "munger.nic.in",
+            url = "https://munger.nic.in/",
+            ctaLabel = "Open Munger NIC Portal"
+        )
+    )
+
+    // 0B. Bihar Bhumi, Bhu-Abhilekh & Companion Official Land Portals
+    val LAND_BHUMI_UPDATES: List<OfficialUpdatePortalCard> = listOf(
+        OfficialUpdatePortalCard(
+            id = "bihar_bhumi_main_portal",
+            titleHindi = "Bihar Bhumi — Dakhil-Kharij, Jamabandi, LPC & e-Mapi",
+            subtitle = "ऑनलाइन दाखिल-खारिज (Mutation) आवेदन व स्टेटस, जमाबंदी पंजी, LPC एवं ऑनलाइन जमीन मापी (e-Mapi) नोटिस।",
+            badge = "Bihar Bhumi",
+            officialDomain = "biharbhumi.bihar.gov.in",
+            url = "https://biharbhumi.bihar.gov.in/",
+            ctaLabel = "Open Bihar Bhumi"
+        ),
+        OfficialUpdatePortalCard(
+            id = "bihar_bhu_abhilekh_portal",
+            titleHindi = "Bihar Bhu-Abhilekh — Khatiyan, Survey & Digital Land Records",
+            subtitle = "डिजिटल खतियान (Khatiyan), रिवीजनल व कैडेस्ट्रल सर्वे अभिलेख एवं डिजिटल हस्ताक्षरित नकल प्राप्त करें।",
+            badge = "Bhu-Abhilekh",
+            officialDomain = "bhuabhilekh.bihar.gov.in",
+            url = "https://bhuabhilekh.bihar.gov.in/bhu-lekh/",
+            ctaLabel = "Open Bhu-Abhilekh"
+        ),
+        OfficialUpdatePortalCard(
+            id = "apna_khata_ror_2025",
+            titleHindi = "Apna Khata RoR 2025 (अपना खाता — खतियान देखें)",
+            subtitle = "मुंगेर जिला / तारापुर अंचल के मौजा अनुसार खाता संख्या व खेसरा संख्या से अपना खाता (RoR) ऑनलाइन देखें।",
+            badge = "RoR 2025",
+            officialDomain = "land.bihar.gov.in",
+            url = "https://land.bihar.gov.in/Ror2025/RoR.aspx",
+            ctaLabel = "Open Apna Khata RoR"
+        ),
+        OfficialUpdatePortalCard(
+            id = "bihar_bhunaksha_portal",
+            titleHindi = "Bihar Bhu-Naksha (जमीन का डिजिटल नक्शा)",
+            subtitle = "तारापुर अंचल के मौजा व प्लॉट संख्या के आधार पर अपनी जमीन का आधिकारिक भू-नक्शा (Map) देखें और डाउनलोड करें।",
+            badge = "Bhu-Naksha",
+            officialDomain = "bhunaksha.bihar.gov.in",
+            url = "https://bhunaksha.bihar.gov.in/",
+            ctaLabel = "Open Bhu-Naksha"
+        ),
+        OfficialUpdatePortalCard(
+            id = "bihar_bhulagan_portal",
+            titleHindi = "Bihar Bhu-Lagan (ऑनलाइन लगान व रसीद)",
+            subtitle = "जमीन का ऑनलाइन मालगुजारी / लगान जमा करें, बकाया देखें एवं डिजिटल लगान रसीद तुरंत डाउनलोड करें।",
+            badge = "Bhu-Lagan",
+            officialDomain = "bhulagan.bihar.gov.in",
+            url = "https://bhulagan.bihar.gov.in/",
+            ctaLabel = "Open Bhu-Lagan"
+        ),
+        OfficialUpdatePortalCard(
+            id = "parimarjan_plus_portal",
+            titleHindi = "Parimarjan Plus (परिमार्जन प्लस — जमाबंदी सुधार)",
+            subtitle = "ऑनलाइन जमाबंदी में नाम, खाता, खेसरा, रकबा या छूटी हुई जमाबंदी को ऑनलाइन सुधारने हेतु आधिकारिक पोर्टल।",
+            badge = "Parimarjan Plus",
+            officialDomain = "parimarjanplus.bihar.gov.in",
+            url = "https://parimarjanplus.bihar.gov.in/",
+            ctaLabel = "Open Parimarjan Plus"
+        ),
+        OfficialUpdatePortalCard(
+            id = "dlrs_special_land_survey",
+            titleHindi = "DLRS Bihar — Special Land Survey (विशेष भूमि सर्वेक्षण)",
+            subtitle = "बिहार विशेष भूमि सर्वेक्षण (Prapatra-2 / 3(1) स्वघोषणा, वंशावली, सर्वे स्थिति व अमीन सूचनाएँ)।",
+            badge = "DLRS Survey",
+            officialDomain = "dlrs.bihar.gov.in",
+            url = "https://dlrs.bihar.gov.in/services",
+            ctaLabel = "Open DLRS Survey Portal"
+        )
+    )
+
+    // 1. Bihar Scholarship (छात्रवृत्ति — Urgent Deadlines)
+    val SCHOLARSHIP_UPDATES: List<OfficialUpdatePortalCard> = listOf(
+        OfficialUpdatePortalCard(
+            id = "pms_bc_ebc_2026_27",
+            titleHindi = "Bihar Post Matric Scholarship (BC / EBC 2026–27)",
+            subtitle = "ऑनलाइन रजिस्ट्रेशन एवं फाइनल सबमिशन (Finalization) चालू है। समय रहते आवेदन व डॉक्यूमेंट अपलोड पूरा करें।",
+            badge = "URGENT DEADLINE",
+            officialDomain = "pmsonline.bihar.gov.in",
+            url = "https://pmsonline.bihar.gov.in/",
+            deadlinePill = "12 Nov – 30 Nov 2026",
+            urgent = true,
+            reminderNote = "जरूरी निर्देश: केवल बैंक KYC काफी नहीं है — अपने बैंक खाते में Aadhaar-Bank NPCI DBT Seeding सक्रिय होना अनिवार्य है, वरना छात्रवृत्ति राशि अटक सकती है।",
+            ctaLabel = "Apply / Finalize on PMS Online"
+        ),
+        OfficialUpdatePortalCard(
+            id = "medhasoft_bihar_2026",
+            titleHindi = "MedhaSoft Bihar (2026) — 10वीं प्रोत्साहन व DBT स्टेटस",
+            subtitle = "10th Pass Protsahan Yojana 2026 रजिस्ट्रेशन एवं कक्षा 9–12 साइकिल, पोशाक व छात्रवृत्ति DBT भुगतान स्थिति जांचें।",
+            badge = "DBT & PROTSAHAN 2026",
+            officialDomain = "medhasoft.bihar.gov.in",
+            url = "https://medhasoft.bihar.gov.in/",
+            deadlinePill = "2026 Registration & DBT Check",
+            urgent = false,
+            reminderNote = "खाता छात्र के नाम से हो और आधार-बैंक NPCI मैपर से सीडेड हो।",
+            ctaLabel = "Open MedhaSoft Portal"
+        )
+    )
+
+    // 2. Munger University (मुंगेर विश्वविद्यालय — Live Notices)
+    val MUNGER_UNIVERSITY_UPDATES: List<OfficialUpdatePortalCard> = listOf(
+        OfficialUpdatePortalCard(
+            id = "mu_live_umis",
+            titleHindi = "UMIS Exam Form & Admission Portal",
+            subtitle = "UG / PG एडमिशन, रजिस्ट्रेशन, परीक्षा फॉर्म (Exam Form), एडमिट कार्ड एवं ऑनलाइन शुल्क जमा करें।",
+            badge = "UMIS Portal",
+            officialDomain = "umismuslc.mungeruniversity.ac.in",
+            url = "https://umismuslc.mungeruniversity.ac.in/",
+            ctaLabel = "Open UMIS Portal"
+        ),
+        OfficialUpdatePortalCard(
+            id = "mu_live_all_notifications",
+            titleHindi = "Munger University — All Official Notifications",
+            subtitle = "विश्वविद्यालय की सभी ताज़ा सूचनाएँ, परीक्षा कार्यक्रम (Routine), फॉर्म तिथि व कॉलेज नोटिस देखें।",
+            badge = "Live Notices",
+            officialDomain = "mungeruniversity.ac.in",
+            url = "https://mungeruniversity.ac.in/AllNotification",
+            ctaLabel = "View All Notifications"
+        ),
+        OfficialUpdatePortalCard(
+            id = "mu_live_results",
+            titleHindi = "Munger University Results (परीक्षा परिणाम)",
+            subtitle = "सेमेस्टर व पार्ट वाइज आधिकारिक रिजल्ट, मार्कशीट एवं TR लिस्ट सीधे डाउनलोड करें।",
+            badge = "Results",
+            officialDomain = "mungeruniversity.ac.in",
+            url = "https://mungeruniversity.ac.in/page/Result",
+            ctaLabel = "Check Results"
+        ),
+        OfficialUpdatePortalCard(
+            id = "mu_live_docsewa",
+            titleHindi = "Online Certificates / CLC / Migration (DocSewa)",
+            subtitle = "डिग्री सर्टिफिकेट, प्रोविजनल, माइग्रेशन व CLC हेतु ऑनलाइन आवेदन और स्टेटस ट्रैकिंग।",
+            badge = "DocSewa",
+            officialDomain = "docsewa.mungeruniversity.ac.in",
+            url = "https://docsewa.mungeruniversity.ac.in/",
+            ctaLabel = "Open DocSewa"
+        )
+    )
+
+    // 3. Bihar Sarkari Bharti (सरकारी भर्ती)
+    val SARKARI_BHARTI_UPDATES: List<OfficialUpdatePortalCard> = listOf(
+        OfficialUpdatePortalCard(
+            id = "btsc_latest_updates",
+            titleHindi = "BTSC — ताज़ा अपडेट्स (Latest Updates)",
+            subtitle = "बिहार तकनीकी सेवा आयोग की नवीनतम सूचनाएँ, काउंसलिंग लिस्ट, एडमिट कार्ड व आवश्यक नोटिस।",
+            badge = "BTSC Updates",
+            officialDomain = "btsc.bihar.gov.in",
+            url = "https://btsc.bihar.gov.in/latest-update",
+            ctaLabel = "Open BTSC Latest Updates"
+        ),
+        OfficialUpdatePortalCard(
+            id = "btsc_recruitments",
+            titleHindi = "BTSC — सक्रिय भर्तियाँ (Recruitments)",
+            subtitle = "बिहार तकनीकी सेवा आयोग के सभी आधिकारिक भर्ती विज्ञापन व ऑनलाइन आवेदन लिंक।",
+            badge = "BTSC Bharti",
+            officialDomain = "btsc.bihar.gov.in",
+            url = "https://btsc.bihar.gov.in/recruitment",
+            ctaLabel = "Open BTSC Recruitments"
+        ),
+        OfficialUpdatePortalCard(
+            id = "bpsc_official_updates",
+            titleHindi = "BPSC — बिहार लोक सेवा आयोग",
+            subtitle = "संयुक्त प्रतियोगी परीक्षा (CCE), शिक्षक भर्ती (TRE), परीक्षा कैलेंडर, विज्ञापन व रिजल्ट।",
+            badge = "BPSC Official",
+            officialDomain = "bpsc.bihar.gov.in",
+            url = "https://bpsc.bihar.gov.in/",
+            ctaLabel = "Open BPSC Portal"
+        ),
+        OfficialUpdatePortalCard(
+            id = "bssc_official_updates",
+            titleHindi = "BSSC — बिहार कर्मचारी चयन आयोग",
+            subtitle = "इंटर स्तरीय, स्नातक स्तरीय (CGL), लिपिक व विभिन्न विभागीय भर्ती नोटिस व परिणाम।",
+            badge = "BSSC Official",
+            officialDomain = "bssc.bihar.gov.in",
+            url = "https://bssc.bihar.gov.in/",
+            ctaLabel = "Open BSSC Portal"
+        ),
+        OfficialUpdatePortalCard(
+            id = "csbc_bihar_police_updates",
+            titleHindi = "CSBC — बिहार पुलिस सिपाही भर्ती नोटिस",
+            subtitle = "केंद्रीय चयन पर्षद (सिपाही भर्ती) के ताज़ा विज्ञापन, PET तिथि, एडमिट कार्ड व रिजल्ट।",
+            badge = "Bihar Police",
+            officialDomain = "csbc.bihar.gov.in",
+            url = "https://csbc.bihar.gov.in/NewsGroup.htm",
+            ctaLabel = "Open CSBC Notices"
+        )
+    )
+
+    // 4. Bihar Sarkari Yojana (सरकारी योजनाएं)
+    val SARKARI_YOJANA_UPDATES: List<OfficialUpdatePortalCard> = listOf(
+        OfficialUpdatePortalCard(
+            id = "udyami_yojana_official",
+            titleHindi = "मुख्यमंत्री उद्यमी योजना (Mukhyamantri Udyami Yojana)",
+            subtitle = "बिहार के युवा, महिला, SC/ST एवं EBC उद्यमियों को स्वरोजगार व उद्योग स्थापित करने हेतु ₹10 लाख तक सहायता व प्रशिक्षण।",
+            badge = "₹10 लाख सहायता",
+            officialDomain = "udyami.bihar.gov.in",
+            url = "https://udyami.bihar.gov.in/",
+            ctaLabel = "Open Udyami Portal"
+        ),
+        OfficialUpdatePortalCard(
+            id = "seven_nischay_yuva_mission",
+            titleHindi = "7 निश्चय युवा मिशन — Student Credit Card / KYP / SHA",
+            subtitle = "बिहार स्टूडेंट क्रेडिट कार्ड (₹4 लाख शिक्षा ऋण), कुशल युवा कार्यक्रम (KYP) एवं मुख्यमंत्री निश्चय स्वयं सहायता भत्ता (SHA)।",
+            badge = "7 Nischay Yuva",
+            officialDomain = "7nishchay-yuvaupmission.bihar.gov.in",
+            url = "https://www.7nishchay-yuvaupmission.bihar.gov.in/",
+            ctaLabel = "Open 7 Nischay Portal"
+        )
+    )
+}

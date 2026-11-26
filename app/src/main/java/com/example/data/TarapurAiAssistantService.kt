@@ -25,7 +25,11 @@ data class TarapurAiAssistantResult(
     val department: TarapurDepartmentRoute,
     val shortHindiAnswer: String,
     val emailSubject: String,
-    val hindiApplication: String
+    val hindiApplication: String,
+    val isFromCache: Boolean = false,
+    val groundedSources: List<GroundedWebSource> = emptyList(),
+    val usedLiveSearch: Boolean = false,
+    val liveSearchQueries: List<String> = emptyList()
 ) {
     fun toShikayatTarget(): ShikayatTarget? {
         val email = department.officerEmail?.takeIf { it.isNotBlank() } ?: return null
@@ -44,6 +48,15 @@ data class TarapurAiAssistantResult(
         )
     }
 }
+
+data class LiveBiharSearchResult(
+    val query: String,
+    val hindiSummary: String,
+    val sources: List<GroundedWebSource>,
+    val searchQueries: List<String>,
+    val usedLiveGoogleSearch: Boolean,
+    val checkedAtMillis: Long = System.currentTimeMillis()
+)
 
 class TarapurAiAssistantService {
 
@@ -268,53 +281,75 @@ class TarapurAiAssistantService {
             return Result.failure(IllegalArgumentException("Kripya apni samasya ya sawal bolkar ya likhkar batayein."))
         }
 
-        val today = SarkariSevaData.todayFormatted()
-        val safeName = applicantName.trim().ifBlank { "[आपका नाम]" }
-        val safeMobile = mobileNumber.trim().ifBlank { "[मोबाइल नंबर]" }
-        val safeWard = wardOrVillage.trim().ifBlank { "[वार्ड / ग्राम / मोहल्ला]" }
-
+        val safeWard = wardOrVillage.trim().ifBlank { "Tarapur, Munger" }
         val catalog = DEPARTMENTS.joinToString("\n") { dept ->
-            "- departmentId=\"${dept.id}\" | ${dept.displayTitleHindi} | Helpline: ${dept.helplineNumber} | Officer: ${dept.officerDesignationHindi ?: "Voluntary Community Help"} (${dept.officerEmail ?: "None"}) | Covers: ${dept.routingDescription}"
+            "${dept.id}: ${dept.displayTitleHindi} (Helpline ${dept.helplineNumber}) — ${dept.routingDescription}"
         }
         val allowedDeptIds = DEPARTMENTS.joinToString(", ") { "\"${it.id}\"" }
 
+        // First attempt: Real-time Google Search Grounded response for fresh Bihar/Tarapur info
+        if (GeminiRestClient.hasConfiguredApiKey()) {
+            val groundedPrompt = """
+                You are "AI तारापुर सहायक" for Tarapur, Munger, Bihar (PIN 813221).
+                User question (Ward/Area: $safeWard): "$cleanedQuery"
+
+                Use live Google Search strictly from OFFICIAL portals ONLY (.gov.in, .nic.in, .ac.in, tarapurnagarpanchayat.in — NEVER cite third-party blogs or private news sites):
+                - Civic: tarapurnagarpanchayat.in, munger.nic.in
+                - Land: biharbhumi.bihar.gov.in, bhuabhilekh.bihar.gov.in, land.bihar.gov.in/Ror2025/RoR.aspx, bhunaksha.bihar.gov.in, bhulagan.bihar.gov.in, parimarjanplus.bihar.gov.in, dlrs.bihar.gov.in/services
+                - Education & Scholarship: pmsonline.bihar.gov.in, medhasoft.bihar.gov.in, mungeruniversity.ac.in
+                - Bharti & Yojana: bpsc.bihar.gov.in, bssc.bihar.gov.in, csbc.bihar.gov.in, btsc.bihar.gov.in, udyami.bihar.gov.in
+
+                Pick ONE best department id from [$allowedDeptIds]:
+                $catalog
+
+                Respond strictly in this clean 3-line format (no markdown stars), using Simple Hindi with clear key English terms (e.g. Dakhil-Kharij, Jamabandi, Exam Form, Scholarship, Last Date):
+                DEPT: <exact_department_id>
+                SUBJECT: <short Hindi email subject or empty if urgent_blood_help>
+                ANSWER: <warm, accurate Simple Hindi answer with key English terms in 2-4 crisp sentences including today's latest verified dates/steps and official Tarapur helpline or portal name>
+            """.trimIndent()
+
+            val groundedAttempt = runCatching {
+                GeminiRestClient.generateGroundedText(
+                    prompt = groundedPrompt,
+                    temperature = 0.25,
+                    maxOutputTokens = 650
+                )
+            }
+            if (groundedAttempt.isSuccess) {
+                val grounded = groundedAttempt.getOrThrow()
+                val parsed = parseGroundedAssistantLines(
+                    cleanedQuery = cleanedQuery,
+                    safeWard = safeWard,
+                    rawText = grounded.text,
+                    sources = OfficialDomainValidator.filterOfficialSources(grounded.sources),
+                    searchQueries = grounded.searchQueries,
+                    usedGoogleSearch = grounded.usedGoogleSearch
+                )
+                return Result.success(parsed)
+            }
+        }
+
+        // Second attempt: Fast structured JSON call without search tool
         val prompt = """
-            You are "AI तारापुर सहायक", a helpful, accurate Citizen Guide & Complaint Assistant for Tarapur, Munger, Bihar (PIN 813221).
-            Citizens speak or type in Hindi, Hinglish, or English about any civic, government, hospital, school, electricity (SBPDCL), ration (ePDS), farmer (DBT), land (CO/DCLR/Bihar Bhumi), RTPS certificate, affidavit/notary, RTI, police, or urgent blood need.
-            Never invent fake phone numbers, fake websites, or fake case IDs.
+            You are "AI तारापुर सहायक" for Tarapur, Munger, Bihar (813221).
+            User query (Ward/Area: $safeWard): "$cleanedQuery"
 
-            Citizen Question / Problem:
-            - Query: $cleanedQuery
-            - Citizen Name: $safeName
-            - Mobile: $safeMobile
-            - Ward / Village: $safeWard
-            - Today's Date: $today
-
-            Verified 14 Tarapur / Munger Departments (pick ONE exact departmentId from [$allowedDeptIds]):
+            Departments (pick ONE exact id from [$allowedDeptIds]):
             $catalog
 
-            Additional Verified Local Knowledge:
-            - Notary Affidavit: Name/spelling correction, school/college gap, rent agreement, general declaration -> Authorized Notary Public at Tarapur SDO/Block campus.
-            - Executive / 1st Class Magistrate Affidavit (SDO Court Tarapur): Delayed birth/death (>1 year), major govt record error, or when dept specifically requires Executive Magistrate.
-            - Affidavit documents: Aadhaar Card, 2 passport photos, supporting proof (hospital slip / marksheet / kewala / ration card).
-            - SBPDCL Tarapur Electricity: Toll-Free 1912 / 18002022813, WhatsApp +91-9031683592, Missed Call +91-9953101311, SMS "No Power <Account ID>" to 5667700.
-            - Bihar RTI (JAANKARI): jaankari.bihar.gov.in, Apply Line 155311, Enquiry 155310 (Mon-Sat 10 AM - 6 PM).
-            - Urgent Blood Help: Citizens can post a ₹0 Free Voluntary Blood Donor Request in Local Help with Blood Group & Hospital Name.
-            - Grievance Escalation Rule: Route all Tarapur & Bihar local/state matters strictly to Bihar grievance portals (lokshikayat.bihar.gov.in / 1800-345-6284, sahyog.bihar.gov.in / 1100, biharbhumi.bihar.gov.in) and official Tarapur officer phone numbers & emails. Recommend CPGRAMS (pgportal.gov.in) ONLY for major/central-level grievances (Central Ministries, Bank, Post Office, Railway, Telecom).
+            Rules:
+            - Never invent phone numbers or URLs. Use only verified Tarapur/Bihar offices & helplines above.
+            - Reply in warm, simple Devanagari Hindi (2 short sentences max) giving exact next steps & helpline.
 
-            Return ONLY a single valid JSON object (no markdown fences, no extra text) with these 4 string keys:
-            {
-              "departmentId": "one of [$allowedDeptIds]",
-              "shortHindiAnswer": "Crisp 2-3 line answer in simple, warm Hindi/Hinglish with exact next steps, office/portal/helpline, and key documents if relevant",
-              "emailSubject": "Concise formal Hindi email subject line (empty string only if urgent_blood_help)",
-              "hindiApplication": "Complete, polite Devanagari Hindi government application with सेवा में, दिनांक: $today, विषय, महाशय, clear body, and closing with भवदीय/भवदीया, नाम: $safeName, वार्ड/ग्राम: $safeWard, मोबाइल: $safeMobile, तारापुर, मुंगेर (813221). Empty string only if urgent_blood_help."
-            }
+            Return ONLY valid JSON with these 3 short string keys:
+            {"departmentId":"one of [$allowedDeptIds]","shortHindiAnswer":"2 short sentences in simple Hindi","emailSubject":"concise Hindi email subject (empty string if urgent_blood_help)"}
         """.trimIndent()
 
         return try {
             val rawText = GeminiRestClient.generateJsonText(
                 prompt = prompt,
-                temperature = 0.25
+                temperature = 0.2,
+                maxOutputTokens = 512
             )
             val json = GeminiRestClient.parseJsonObject(rawText)
             val departmentId = json.optString("departmentId", "pgro_sdm_dm")
@@ -322,7 +357,6 @@ class TarapurAiAssistantService {
             val shortAnswer = json.optString("shortHindiAnswer", "").trim()
                 .ifBlank { "${department.displayTitleHindi} इस सेवा/समस्या के लिए सही विभाग है। नीचे दिए गए बटन से कॉल, पोर्टल या शिकायत शुरू करें।" }
             val emailSubject = json.optString("emailSubject", "").trim()
-            val hindiApplication = json.optString("hindiApplication", "").trim()
 
             Result.success(
                 TarapurAiAssistantResult(
@@ -330,17 +364,452 @@ class TarapurAiAssistantService {
                     department = department,
                     shortHindiAnswer = shortAnswer,
                     emailSubject = emailSubject,
-                    hindiApplication = hindiApplication
+                    hindiApplication = ""
                 )
             )
         } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "AI Tarapur Sahayak timed out", e)
-            Result.failure(Exception("AI जवाब में ज्यादा समय लग गया (60 sec timeout)। इंटरनेट चेक करके दोबारा प्रयास करें।"))
+            Log.w(TAG, "AI Tarapur Sahayak timed out; using verified local Tarapur knowledge fallback", e)
+            Result.success(resolveLocalTarapurFallback(cleanedQuery, safeWard))
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "AI Tarapur Sahayak failed", e)
-            Result.failure(Exception(formatAiErrorInHindi(e)))
+        } catch (e: Throwable) {
+            Log.w(TAG, "Live Gemini call failed (${e.message}); using verified local Tarapur knowledge fallback", e)
+            Result.success(resolveLocalTarapurFallback(cleanedQuery, safeWard))
         }
+    }
+
+    /**
+     * Automatically fetches today's verified live updates via Gemini + Google Search Grounding
+     * strictly from official Tarapur/Munger/Bihar .gov.in, .nic.in, .ac.in, and tarapurnagarpanchayat.in portals.
+     */
+    suspend fun fetchAutoLiveOfficialUpdates(): Result<CachedLiveUpdatesBundle> {
+        val nowMillis = System.currentTimeMillis()
+        if (!GeminiRestClient.hasConfiguredApiKey()) {
+            return Result.success(
+                CachedLiveUpdatesBundle(
+                    items = LiveOfficialUpdatesCacheStore.DEFAULT_VERIFIED_FALLBACK_ITEMS,
+                    fetchedAtMillis = nowMillis,
+                    usedLiveGoogleSearch = false
+                )
+            )
+        }
+
+        val prompt = """
+            You are the official live updates engine for "Tarapur Help & Seva" (Tarapur, Munger, Bihar - PIN 813221).
+            Use live Google Search RIGHT NOW to gather today's latest verified notices and active announcements strictly from these official government and university portals ONLY (NEVER use unofficial third-party blogs, YouTube, or private job/news websites):
+            1. TARAPUR_MUNGER: https://www.tarapurnagarpanchayat.in/ and https://munger.nic.in/ (Tarapur Nagar Panchayat notices, Munger District DM/SDO notices or officer updates)
+            2. LAND_BHUMI: https://biharbhumi.bihar.gov.in/ (Dakhil-Kharij, Jamabandi, LPC, e-Mapi), https://bhuabhilekh.bihar.gov.in/bhu-lekh/ (Khatiyan, Survey, digital land records), https://land.bihar.gov.in/Ror2025/RoR.aspx (Apna Khata RoR 2025), https://bhunaksha.bihar.gov.in/, https://bhulagan.bihar.gov.in/, https://parimarjanplus.bihar.gov.in/, https://dlrs.bihar.gov.in/services (DLRS Bihar Special Land Survey)
+            3. SCHOLARSHIP: https://pmsonline.bihar.gov.in/ and https://medhasoft.bihar.gov.in/ (Bihar Scholarship deadlines, finalization, DBT status)
+            4. MUNGER_UNIVERSITY: https://mungeruniversity.ac.in/ (exam forms, admissions, admit cards, results)
+            5. SARKARI_BHARTI: https://bpsc.bihar.gov.in/, https://bssc.bihar.gov.in/, https://csbc.bihar.gov.in/, https://btsc.bihar.gov.in/ (Bihar Sarkari Bharti notices, vacancies, exam dates)
+            6. SARKARI_YOJANA: https://udyami.bihar.gov.in/ and https://www.7nishchay-yuvaupmission.bihar.gov.in/ (Bihar Sarkari Yojana updates)
+
+            Write 7 concise update items (at least 1 for TARAPUR_MUNGER, 2 for LAND_BHUMI covering Bihar Bhumi + Bhu-Abhilekh/DLRS/Parimarjan, 1 for SCHOLARSHIP, 1 for MUNGER_UNIVERSITY, 1 for SARKARI_BHARTI, 1 for SARKARI_YOJANA).
+            Language: Simple Hindi with clear key English terms (e.g., Dakhil-Kharij, Jamabandi, Khatiyan, Exam Form, Scholarship, Last Date, Admit Card).
+            Never fabricate exact deadlines—if a specific deadline is not confirmed on the official portal today, summarize the current official notice/service status accurately.
+
+            Output STRICTLY one item per line using this exact pipe format (no markdown, no bullets, no extra prose):
+            ITEM|CATEGORY|TITLE|SUMMARY|BADGE|OFFICIAL_URL|URGENT
+            Where:
+            - CATEGORY is one of: TARAPUR_MUNGER, LAND_BHUMI, SCHOLARSHIP, MUNGER_UNIVERSITY, SARKARI_BHARTI, SARKARI_YOJANA
+            - TITLE is short (max 80 chars, Simple Hindi + English terms)
+            - SUMMARY is 1-2 crisp sentences (max 210 chars, Simple Hindi + English terms)
+            - BADGE is short status/date label (e.g. "Active Today", "Last Date: ...", "Special Survey", "Official Notice")
+            - OFFICIAL_URL must be one of the official .gov.in / .nic.in / .ac.in / tarapurnagarpanchayat.in URLs listed above
+            - URGENT is true or false
+        """.trimIndent()
+
+        return try {
+            val grounded = GeminiRestClient.generateGroundedText(
+                prompt = prompt,
+                temperature = 0.2,
+                maxOutputTokens = 1400
+            )
+            val verifiedGroundedSources = OfficialDomainValidator.filterOfficialSources(grounded.sources)
+            val parsedItems = parseAutoLiveUpdateLines(
+                rawText = grounded.text,
+                verifiedGroundedSources = verifiedGroundedSources
+            )
+            val finalItems = if (parsedItems.size >= 4) {
+                ensureAllCategoriesPresent(parsedItems)
+            } else {
+                // Supplement fallback items with any newly grounded official sources
+                LiveOfficialUpdatesCacheStore.DEFAULT_VERIFIED_FALLBACK_ITEMS.map { base ->
+                    val matchingExtras = verifiedGroundedSources.filter { src ->
+                        src.url != base.sourceUrl && matchesCategory(src.domain, base.category)
+                    }
+                    base.copy(
+                        extraSources = (base.extraSources + matchingExtras)
+                            .distinctBy { it.url.lowercase() }
+                            .take(4)
+                    )
+                }
+            }
+
+            Result.success(
+                CachedLiveUpdatesBundle(
+                    items = finalItems,
+                    fetchedAtMillis = nowMillis,
+                    usedLiveGoogleSearch = grounded.usedGoogleSearch || parsedItems.size >= 4,
+                    searchQueries = grounded.searchQueries
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Log.w(TAG, "Auto live official updates fetch fell back to verified catalog: ${e.message}")
+            Result.failure(e)
+        }
+    }
+
+    private fun parseAutoLiveUpdateLines(
+        rawText: String,
+        verifiedGroundedSources: List<GroundedWebSource>
+    ): List<LiveOfficialUpdateItem> {
+        val cleaned = rawText.replace("**", "").trim()
+        val items = mutableListOf<LiveOfficialUpdateItem>()
+        cleaned.lines().forEachIndexed { index, rawLine ->
+            val line = rawLine.trim().removePrefix("-").removePrefix("*").trim()
+            if (!line.startsWith("ITEM|", ignoreCase = true)) return@forEachIndexed
+            val parts = line.split("|").map { it.trim() }
+            if (parts.size < 6) return@forEachIndexed
+
+            val category = AutoLiveUpdateCategory.fromId(parts[1])
+            val title = parts[2].take(110).trim()
+            val summary = parts[3].take(280).trim()
+            val badge = parts[4].take(40).ifBlank { "Official Update" }
+            val rawUrl = parts[5]
+            val isUrgent = parts.getOrNull(6)?.equals("true", ignoreCase = true) == true
+            if (title.length < 4 || summary.length < 10) return@forEachIndexed
+
+            val safePortal = if (OfficialDomainValidator.isStrictOfficialUrl(rawUrl)) {
+                val host = OfficialDomainValidator.extractHost(rawUrl)
+                val catalog = OfficialDomainValidator.VERIFIED_PORTALS.firstOrNull {
+                    host == it.domain || host.endsWith(".${it.domain}")
+                }
+                OfficialDomainValidator.OfficialPortalMeta(
+                    domain = host,
+                    label = catalog?.label ?: host,
+                    url = rawUrl
+                )
+            } else {
+                OfficialDomainValidator.matchCatalogPortalByHint("$title $summary $rawUrl", category)
+            }
+
+            val extraOfficialSources = verifiedGroundedSources.filter { src ->
+                !src.url.equals(safePortal.url, ignoreCase = true) && matchesCategory(src.domain, category)
+            }.take(3)
+
+            items.add(
+                LiveOfficialUpdateItem(
+                    id = "live_${category.id}_$index",
+                    category = category,
+                    titleHindi = title,
+                    summaryHindi = summary,
+                    statusOrDateBadge = badge,
+                    sourceLabel = safePortal.label,
+                    sourceDomain = safePortal.domain,
+                    sourceUrl = safePortal.url,
+                    extraSources = extraOfficialSources,
+                    isUrgent = isUrgent
+                )
+            )
+        }
+        return items
+    }
+
+    private fun ensureAllCategoriesPresent(parsed: List<LiveOfficialUpdateItem>): List<LiveOfficialUpdateItem> {
+        val result = parsed.toMutableList()
+        val presentCats = parsed.map { it.category }.toSet()
+        LiveOfficialUpdatesCacheStore.DEFAULT_VERIFIED_FALLBACK_ITEMS.forEach { fallback ->
+            if (fallback.category !in presentCats) {
+                result.add(fallback)
+            }
+        }
+        return result
+    }
+
+    private fun matchesCategory(domain: String, category: AutoLiveUpdateCategory): Boolean {
+        val d = domain.lowercase()
+        return when (category) {
+            AutoLiveUpdateCategory.TARAPUR_MUNGER -> "tarapurnagarpanchayat" in d || "munger.nic" in d
+            AutoLiveUpdateCategory.LAND_BHUMI -> listOf("biharbhumi", "bhuabhilekh", "land.bihar", "bhunaksha", "bhulagan", "parimarjan", "dlrs").any { it in d }
+            AutoLiveUpdateCategory.SCHOLARSHIP -> "pmsonline" in d || "medhasoft" in d
+            AutoLiveUpdateCategory.MUNGER_UNIVERSITY -> "mungeruniversity" in d
+            AutoLiveUpdateCategory.SARKARI_BHARTI -> listOf("bpsc", "bssc", "csbc", "btsc").any { it in d }
+            AutoLiveUpdateCategory.SARKARI_YOJANA -> "udyami" in d || "7nishchay" in d
+        }
+    }
+
+    /**
+     * Real-time Google Search Grounding for the "Latest Bihar Updates" section
+     * (Tarapur Civic, Bihar Bhumi/Survey, Bihar Sarkari Bharti, Scholarship deadlines, Munger University exam notices, Bihar Yojana news).
+     */
+    suspend fun searchLatestBiharUpdates(query: String): Result<LiveBiharSearchResult> {
+        val cleaned = query.trim()
+        if (cleaned.length < 3) {
+            return Result.failure(IllegalArgumentException("Kripya Bihar update ya exam/bharti ka sawal likhein."))
+        }
+
+        val prompt = """
+            You are "Tarapur Help & Seva" Live Bihar & Tarapur Updates Assistant (Tarapur, Munger, Bihar - 813221).
+            Search Google in real-time for the user's query: "$cleaned"
+
+            Focus STRICTLY on OFFICIAL government and university portals ONLY (.gov.in, .nic.in, .ac.in, tarapurnagarpanchayat.in — NEVER cite unofficial blogs or private websites):
+            - Tarapur & Munger: tarapurnagarpanchayat.in, munger.nic.in
+            - Bihar Land & Survey: biharbhumi.bihar.gov.in, bhuabhilekh.bihar.gov.in/bhu-lekh/, land.bihar.gov.in/Ror2025/RoR.aspx, bhunaksha.bihar.gov.in, bhulagan.bihar.gov.in, parimarjanplus.bihar.gov.in, dlrs.bihar.gov.in/services
+            - Education & Scholarship: pmsonline.bihar.gov.in, medhasoft.bihar.gov.in, mungeruniversity.ac.in
+            - Bharti & Yojana: btsc.bihar.gov.in, bpsc.bihar.gov.in, bssc.bihar.gov.in, csbc.bihar.gov.in, udyami.bihar.gov.in, 7nishchay-yuvaupmission.bihar.gov.in
+
+            Write a crisp, helpful summary in Simple Hindi with clear key English terms (3-5 short bullet points or sentences) with:
+            - Latest status / notice / important dates (if found)
+            - Exact official portal name the resident or student should open
+            - Never fabricate dates; if exact deadline is not confirmed, advise checking the linked official portal directly.
+            Keep plain text (no markdown asterisks).
+        """.trimIndent()
+
+        return try {
+            val grounded = GeminiRestClient.generateGroundedText(
+                prompt = prompt,
+                temperature = 0.2,
+                maxOutputTokens = 768
+            )
+            val strictGroundedSources = OfficialDomainValidator.filterOfficialSources(grounded.sources)
+            val mergedSources = buildList {
+                addAll(strictGroundedSources)
+                for (curated in curatedOfficialSourcesForQuery(cleaned)) {
+                    if (none { it.url.equals(curated.url, ignoreCase = true) }) {
+                        add(curated)
+                    }
+                }
+            }.take(6)
+
+            Result.success(
+                LiveBiharSearchResult(
+                    query = cleaned,
+                    hindiSummary = grounded.text.replace("**", "").trim(),
+                    sources = mergedSources,
+                    searchQueries = grounded.searchQueries,
+                    usedLiveGoogleSearch = grounded.usedGoogleSearch
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Log.w(TAG, "Live Bihar Search grounding fallback activated: ${e.message}")
+            Result.success(buildCuratedBiharSearchFallback(cleaned))
+        }
+    }
+
+    private fun parseGroundedAssistantLines(
+        cleanedQuery: String,
+        safeWard: String,
+        rawText: String,
+        sources: List<GroundedWebSource>,
+        searchQueries: List<String>,
+        usedGoogleSearch: Boolean
+    ): TarapurAiAssistantResult {
+        val cleanText = rawText.replace("**", "").trim()
+        val lines = cleanText.lines()
+        val deptLine = lines.firstOrNull { it.trim().startsWith("DEPT:", ignoreCase = true) }
+            ?.substringAfter(":")?.trim().orEmpty()
+        val subjectLine = lines.firstOrNull { it.trim().startsWith("SUBJECT:", ignoreCase = true) }
+            ?.substringAfter(":")?.trim().orEmpty()
+        val answerIdx = lines.indexOfFirst { it.trim().startsWith("ANSWER:", ignoreCase = true) }
+        val answerText = if (answerIdx >= 0) {
+            val firstPart = lines[answerIdx].substringAfter(":").trim()
+            val rest = lines.drop(answerIdx + 1).joinToString(" ").trim()
+            listOf(firstPart, rest).filter { it.isNotBlank() }.joinToString(" ").trim()
+        } else {
+            cleanText
+        }
+
+        val fallback = resolveLocalTarapurFallback(cleanedQuery, safeWard)
+        val matchedDept = if (deptLine.isNotBlank() && DEPARTMENTS.any { it.id.equals(deptLine, ignoreCase = true) }) {
+            findDepartment(deptLine)
+        } else {
+            fallback.department
+        }
+
+        val strictSources = OfficialDomainValidator.filterOfficialSources(sources)
+        val combinedSources = buildList {
+            addAll(strictSources)
+            for (curated in curatedOfficialSourcesForQuery(cleanedQuery)) {
+                if (none { it.url.equals(curated.url, ignoreCase = true) }) {
+                    add(curated)
+                }
+            }
+        }.take(6)
+
+        return TarapurAiAssistantResult(
+            userQuery = cleanedQuery,
+            department = matchedDept,
+            shortHindiAnswer = answerText.ifBlank { fallback.shortHindiAnswer },
+            emailSubject = subjectLine.ifBlank { fallback.emailSubject },
+            hindiApplication = "",
+            isFromCache = false,
+            groundedSources = combinedSources,
+            usedLiveSearch = usedGoogleSearch,
+            liveSearchQueries = searchQueries
+        )
+    }
+
+    private fun curatedOfficialSourcesForQuery(query: String): List<GroundedWebSource> {
+        val q = query.lowercase()
+        val list = mutableListOf<GroundedWebSource>()
+        if (listOf("tarapur", "तारापुर", "nagar panchayat", "नगर पंचायत", "ward", "वार्ड", "munger", "मुंगेर", "dm", "sdo", "officer", "holding").any { it in q }) {
+            list.add(GroundedWebSource("Tarapur Nagar Panchayat", "https://www.tarapurnagarpanchayat.in/", "tarapurnagarpanchayat.in", true))
+            list.add(GroundedWebSource("Munger District NIC", "https://munger.nic.in/", "munger.nic.in", true))
+        }
+        if (listOf("bhumi", "भूमि", "jameen", "जमीन", "ज़मीन", "dakhil", "दाखिल", "mutation", "jamabandi", "जमाबंदी", "lpc", "mapi", "मापी", "khatiyan", "खतियान", "survey", "सर्वे", "dlrs", "parimarjan", "परिमार्जन", "naksha", "नक्शा", "lagan", "लगान", "ror", "apna khata", "अपना खाता", "bhuabhilekh").any { it in q }) {
+            list.add(GroundedWebSource("Bihar Bhumi Portal", "https://biharbhumi.bihar.gov.in/", "biharbhumi.bihar.gov.in", true))
+            list.add(GroundedWebSource("Bihar Bhu-Abhilekh", "https://bhuabhilekh.bihar.gov.in/bhu-lekh/", "bhuabhilekh.bihar.gov.in", true))
+            list.add(GroundedWebSource("Apna Khata RoR 2025", "https://land.bihar.gov.in/Ror2025/RoR.aspx", "land.bihar.gov.in", true))
+            list.add(GroundedWebSource("Bhu-Naksha Bihar", "https://bhunaksha.bihar.gov.in/", "bhunaksha.bihar.gov.in", true))
+            list.add(GroundedWebSource("Bhu-Lagan Bihar", "https://bhulagan.bihar.gov.in/", "bhulagan.bihar.gov.in", true))
+            list.add(GroundedWebSource("Parimarjan Plus", "https://parimarjanplus.bihar.gov.in/", "parimarjanplus.bihar.gov.in", true))
+            list.add(GroundedWebSource("DLRS Special Survey", "https://dlrs.bihar.gov.in/services", "dlrs.bihar.gov.in", true))
+        }
+        if (listOf("munger", "मुंगेर", "university", "विश्वविद्यालय", "exam", "परीक्षा", "result", "रिजल्ट", "umis", "college", "admission").any { it in q }) {
+            list.add(GroundedWebSource("Munger University Official", "https://mungeruniversity.ac.in/", "mungeruniversity.ac.in", true))
+            list.add(GroundedWebSource("Munger University Notifications", "https://mungeruniversity.ac.in/AllNotification", "mungeruniversity.ac.in", true))
+        }
+        if (listOf("scholarship", "छात्रवृत्ति", "medhasoft", "मेधासॉफ्ट", "pms", "bc", "ebc", "matric", "inter", "snatak").any { it in q }) {
+            list.add(GroundedWebSource("Bihar Post Matric Scholarship (PMS)", "https://pmsonline.bihar.gov.in/", "pmsonline.bihar.gov.in", true))
+            list.add(GroundedWebSource("MedhaSoft Bihar Portal", "https://medhasoft.bihar.gov.in/", "medhasoft.bihar.gov.in", true))
+        }
+        if (listOf("bharti", "भर्ती", "vacancy", "job", "नौकरी", "btsc", "bpsc", "bssc", "police", "csbc", "sipahi", "teacher").any { it in q }) {
+            list.add(GroundedWebSource("BPSC Bihar Official Portal", "https://bpsc.bihar.gov.in/", "bpsc.bihar.gov.in", true))
+            list.add(GroundedWebSource("BSSC Bihar Official Portal", "https://bssc.bihar.gov.in/", "bssc.bihar.gov.in", true))
+            list.add(GroundedWebSource("CSBC Bihar Police Bharti", "https://csbc.bihar.gov.in/", "csbc.bihar.gov.in", true))
+            list.add(GroundedWebSource("BTSC Bihar Official Portal", "https://btsc.bihar.gov.in/", "btsc.bihar.gov.in", true))
+        }
+        if (listOf("yojana", "योजना", "udyami", "उद्यमी", "student credit", "kyp", "7 nishchay", "निश्चय", "scheme").any { it in q }) {
+            list.add(GroundedWebSource("Mukhyamantri Udyami Yojana", "https://udyami.bihar.gov.in/", "udyami.bihar.gov.in", true))
+            list.add(GroundedWebSource("7 Nishchay Yuva Mission (SCC/KYP)", "https://www.7nishchay-yuvaupmission.bihar.gov.in/", "7nishchay-yuvaupmission.bihar.gov.in", true))
+        }
+        return list.distinctBy { it.url.lowercase() }
+    }
+
+    private fun buildCuratedBiharSearchFallback(cleaned: String): LiveBiharSearchResult {
+        val q = cleaned.lowercase()
+        val curated = curatedOfficialSourcesForQuery(cleaned).ifEmpty {
+            listOf(
+                GroundedWebSource("Tarapur Nagar Panchayat", "https://www.tarapurnagarpanchayat.in/", "tarapurnagarpanchayat.in", true),
+                GroundedWebSource("Munger District NIC", "https://munger.nic.in/", "munger.nic.in", true),
+                GroundedWebSource("Bihar Bhumi Portal", "https://biharbhumi.bihar.gov.in/", "biharbhumi.bihar.gov.in", true),
+                GroundedWebSource("Bihar Bhu-Abhilekh", "https://bhuabhilekh.bihar.gov.in/bhu-lekh/", "bhuabhilekh.bihar.gov.in", true),
+                GroundedWebSource("MedhaSoft Bihar Scholarship", "https://medhasoft.bihar.gov.in/", "medhasoft.bihar.gov.in", true),
+                GroundedWebSource("Munger University", "https://mungeruniversity.ac.in/", "mungeruniversity.ac.in", true)
+            )
+        }
+        val summary = when {
+            listOf("bhumi", "भूमि", "jameen", "जमीन", "dakhil", "दाखिल", "khatiyan", "खतियान", "survey", "सर्वे", "parimarjan", "परिमार्जन", "naksha", "नक्शा", "lagan", "लगान").any { it in q } ->
+                "Dakhil-Kharij, Jamabandi, LPC, e-Mapi, Khatiyan (Bhu-Abhilekh), Apna Khata RoR 2025, Bhu-Naksha, Bhu-Lagan, Parimarjan Plus व DLRS Special Land Survey के ताज़ा अपडेट्स के लिए नीचे दिए गए आधिकारिक बिहार भूमि पोर्टल्स खोलें।"
+            listOf("tarapur", "तारापुर", "nagar panchayat", "नगर पंचायत", "munger.nic", "officer").any { it in q } ->
+                "तारापुर नगर पंचायत (Ward 01–17) व मुंगेर जिला प्रशासन के आधिकारिक Notices, Holding Tax एवं Officer Updates के लिए नीचे दिए गए tarapurnagarpanchayat.in और munger.nic.in पोर्टल सीधे खोलें।"
+            listOf("munger", "मुंगेर", "university", "विश्वविद्यालय", "exam", "परीक्षा", "result").any { it in q } ->
+                "Munger University की नवीनतम Exam Form तिथि, Admit Card, Admission और Result अपडेट्स के लिए नीचे दिए गए आधिकारिक mungeruniversity.ac.in पोर्टल को सीधे खोलें। किसी भी अफवाह या प्राइवेट वेबसाइट पर भरोसा न करें।"
+            listOf("scholarship", "छात्रवृत्ति", "medhasoft", "pms").any { it in q } ->
+                "Bihar Post Matric Scholarship (BC/EBC/SC/ST) एवं MedhaSoft DBT Payment Status जांचने के लिए नीचे दिए गए आधिकारिक pmsonline.bihar.gov.in व medhasoft.bihar.gov.in पोर्टल खोलें। Aadhaar-Bank NPCI Seeding अवश्य जांच लें।"
+            listOf("bharti", "भर्ती", "vacancy", "btsc", "bpsc", "bssc", "police", "csbc").any { it in q } ->
+                "बिहार की ताज़ा सरकारी भर्तियों (BPSC, BSSC, CSBC Bihar Police एवं BTSC) के विज्ञापन, Admit Card और Last Date की पुष्टि के लिए नीचे दिए गए आधिकारिक .gov.in पोर्टल सीधे खोलें।"
+            else ->
+                "बिहार सरकार की नवीनतम योजनाओं (Udyami Yojana, Student Credit Card, KYP), Bihar Bhumi और तारापुर/मुंगेर अपडेट्स की सटीक जानकारी के लिए नीचे दिए गए सत्यापित आधिकारिक पोर्टल खोलें।"
+        }
+        return LiveBiharSearchResult(
+            query = cleaned,
+            hindiSummary = summary,
+            sources = curated.take(6),
+            searchQueries = emptyList(),
+            usedLiveGoogleSearch = false
+        )
+    }
+
+    private fun resolveLocalTarapurFallback(
+        cleanedQuery: String,
+        safeWard: String
+    ): TarapurAiAssistantResult {
+        val q = cleanedQuery.lowercase()
+
+        fun hasAny(vararg keywords: String): Boolean = keywords.any { it in q }
+
+        val deptId = when {
+            hasAny("blood", "ब्लड", "खून", "donor", "डोनर", "rakt", "रक्त", "o+", "a+", "b+", "ab+") ->
+                "urgent_blood_help"
+            hasAny("hospital", "अस्पताल", "doctor", "डॉक्टर", "dawai", "दवाई", "medicine", "ambulance", "एम्बुलेंस", "health", "स्वास्थ्य", "102", "104", "bimari", "इलाज") ->
+                "hospital"
+            hasAny("bijli", "बिजली", "light kat", "power", "transformer", "ट्रांसफार्मर", "smart meter", "मीटर", "bill", "sbpdcl", "nbpdcl", "1912", "electric") ->
+                "bijli_sbpdcl"
+            hasAny("street light", "स्ट्रीट लाइट", "naala", "नाला", "nali", "नाली", "kachra", "कचरा", "garbage", "drain", "holding tax", "nagar panchayat", "नगर पंचायत", "water atm", "ward ") ->
+                "nagar_panchayat"
+            hasAny("mutation", "दाखिल", "खारिज", "dakhil", "parimarjan", "परिमार्जन", "jamabandi", "जमाबंदी", "jameen", "जमीन", "ज़मीन", "lagan", "लगान", "khatiyan", "खतियान", "bhumi", "भूमि", "amin", "dclr", "co ", "lpc", "survey") ->
+                "jameen_co_dclr"
+            hasAny("ration", "राशन", "dealer", "डीलर", "kotedar", "कोटेदार", "anaj", "अनाज", "epds", "pds", "1967") ->
+                "ration_epds"
+            hasAny("jati", "jaati", "जाति", "aay", "आय", "niwas", "निवास", "certificate", "प्रमाण", "rtps", "ews", "ncl", "caste", "income", "residence", "character", "birth", "death", "serviceonline") ->
+                "rtps"
+            hasAny("affidavit", "शपथ", "notary", "नोटरी", "magistrate", "shapat", "stamp") ->
+                "affidavit_notary"
+            hasAny("rti", "सूचना का अधिकार", "jaankari", "जानकारी", "155311") ->
+                "rti_jaankari"
+            hasAny("police", "पुलिस", "fir", "chori", "चोरी", "fight", "मारपीट", "threat", "धमकी", "cyber", "साइबर", "1930", "112", "181", "thana", "थाना", "sdpo") ->
+                "sdpo_police"
+            hasAny("school", "स्कूल", "teacher", "शिक्षक", "mdm", "मिड डे", "scholarship", "छात्रवृत्ति", "medhasoft", "मेधासॉफ्ट", "college", "shiksha", "शिक्षा") ->
+                "school"
+            hasAny("kisan", "किसान", "krishi", "कृषि", "diesel", "डीजल", "seed", "बीज", "subsidy", "अनुदान", "dbt", "pacs", "पैक्स", "pm kisan", "pm-kisan", "fasal", "फसल") ->
+                "kisan_dbt"
+            hasAny("awas", "आवास", "pension", "पेंशन", "mnrega", "मनरेगा", "mukhiya", "मुखिया", "gram panchayat", "ग्राम पंचायत", "sadak", "सड़क", "road", "nal jal", "नल जल", "bdo", "bpro") ->
+                "bdo_bpro"
+            else ->
+                "pgro_sdm_dm"
+        }
+
+        val dept = findDepartment(deptId)
+        val hindiAnswer = when (deptId) {
+            "urgent_blood_help" ->
+                "तारापुर में इमरजेंसी ब्लड डोनर के लिए नीचे लाल बटन से तुरंत फ्री (₹0) ब्लड रिक्वेस्ट पोस्ट करें। आवश्यकता होने पर स्वास्थ्य हेल्पलाइन 104 या एम्बुलेंस 102 पर कॉल करें।"
+            "hospital" ->
+                "तारापुर अनुमंडल अस्पताल से जुड़ी समस्या, डॉक्टर या दवाई की कमी के लिए स्वास्थ्य हेल्पलाइन 104 या फ्री एम्बुलेंस 102 पर कॉल करें। आप नीचे से SDM तारापुर को औपचारिक हिंदी शिकायत भी भेज सकते हैं।"
+            "bijli_sbpdcl" ->
+                "तारापुर में बिजली कटौती, ट्रांसफार्मर या स्मार्ट मीटर की समस्या के लिए तुरंत SBPDCL हेल्पलाइन 1912 पर कॉल करें। नीचे दिए पोर्टल लिंक से ऑनलाइन शिकायत दर्ज करें या PGRO तारापुर को आवेदन भेजें।"
+            "nagar_panchayat" ->
+                "$safeWard में स्ट्रीट लाइट, नाला, कचरा या पानी की समस्या के लिए तारापुर नगर पंचायत हेल्पलाइन +91 9401674074 पर संपर्क करें। आप नीचे दिए बटन से कार्यपालक पदाधिकारी को सीधे हिंदी शिकायत ईमेल कर सकते हैं।"
+            "jameen_co_dclr" ->
+                "दाखिल-खारिज (Mutation), परिमार्जन या जमाबंदी सुधार के लिए बिहार भूमि पोर्टल पर स्टेटस देखें और अंचलाधिकारी (CO) तारापुर 9031671394 पर संपर्क करें। नीचे से CO तारापुर को तैयार हिंदी आवेदन भी भेजें।"
+            "ration_epds" ->
+                "राशन कार्ड या डीलर द्वारा कम अनाज देने की शिकायत के लिए टोल-फ्री हेल्पलाइन 1967 पर कॉल करें। आप ePDS बिहार पोर्टल जांचें और नीचे से SDM तारापुर को औपचारिक शिकायत भेजें।"
+            "rtps" ->
+                "जाति, आय, निवास, NCL, EWS या अन्य प्रमाण-पत्र के लिए Service Online Bihar (RTPS) पोर्टल से ऑनलाइन आवेदन करें। सहायता के लिए प्रखंड कार्यालय तारापुर 9031071641 पर संपर्क करें।"
+            "affidavit_notary" ->
+                "तारापुर अनुमंडल कार्यालय (SDO Court) परिसर से नोटरी पब्लिक या कार्यपालक दंडाधिकारी (Executive Magistrate) द्वारा शपथ पत्र बनवाया जाता है। जानकारी के लिए SDO कार्यालय 9473191395 पर संपर्क करें।"
+            "rti_jaankari" ->
+                "बिहार के किसी भी सरकारी विभाग से जानकारी लेने के लिए JAANKARI पोर्टल पर ऑनलाइन RTI दाखिल करें। सहायता के लिए RTI हेल्पलाइन 155311 पर कॉल करें।"
+            "sdpo_police" ->
+                "आपातकालीन पुलिस सहायता के लिए तुरंत 112 डायल करें (साइबर फ्रॉड के लिए 1930, महिला हेल्पलाइन 181)। आप नीचे से SDPO तारापुर को औपचारिक शिकायत भी भेज सकते हैं।"
+            "school" ->
+                "सरकारी स्कूल, शिक्षक, मिड-डे मील या छात्रवृत्ति संबंधी समस्या के लिए बिहार सहयोग 1100 पर कॉल करें। आप नीचे से BDO तारापुर को हिंदी आवेदन भेज सकते हैं।"
+            "kisan_dbt" ->
+                "किसान पंजीकरण, डीजल/बीज अनुदान या PM-KISAN सहायता के लिए DBT Agriculture Bihar पोर्टल खोलें या किसान हेल्पलाइन 1800-180-1551 पर कॉल करें।"
+            "bdo_bpro" ->
+                "पीएम आवास, पेंशन, मनरेगा, ग्राम पंचायत सड़क या नल-जल से जुड़ी समस्या के लिए BDO तारापुर 9031071641 पर संपर्क करें। नीचे दिए बटन से सीधे हिंदी शिकायत आवेदन तैयार करें।"
+            else ->
+                "आपकी समस्या के त्वरित समाधान के लिए बिहार लोक शिकायत (60-दिन कानूनी निवारण) टोल-फ्री नंबर 1800-345-6284 पर कॉल करें। नीचे दिए बटन से PGRO तारापुर को औपचारिक हिंदी शिकायत भेजें।"
+        }
+
+        val subject = if (dept.isUrgentBlood) {
+            ""
+        } else {
+            "${dept.displayTitleHindi} — ${cleanedQuery.take(48)}"
+        }
+
+        return TarapurAiAssistantResult(
+            userQuery = cleanedQuery,
+            department = dept,
+            shortHindiAnswer = hindiAnswer,
+            emailSubject = subject,
+            hindiApplication = "",
+            isFromCache = false
+        )
     }
 }

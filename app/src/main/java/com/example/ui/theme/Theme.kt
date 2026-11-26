@@ -1,15 +1,19 @@
 package com.example.ui.theme
 
+import android.os.Build
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
 @Immutable
@@ -110,6 +114,14 @@ private val TarapurLightColorScheme = lightColorScheme(
     onSurface = InkPrimary,
     surfaceVariant = SoftMintSurface,
     onSurfaceVariant = InkSecondary,
+    surfaceContainerLowest = PureWhite,
+    surfaceContainerLow = CanvasOffWhite,
+    surfaceContainer = SoftMintSurface,
+    surfaceContainerHigh = Color(0xFFE7EFEA),
+    surfaceContainerHighest = Color(0xFFDBE7E0),
+    inverseSurface = DeepForestGreen,
+    inverseOnSurface = PureWhite,
+    inversePrimary = BrightLimeGreen,
     outline = CardOutline,
     outlineVariant = LimeBorder,
     error = StatusError,
@@ -135,6 +147,14 @@ private val TarapurDarkColorScheme = darkColorScheme(
     onSurface = DarkInkPrimary,
     surfaceVariant = DarkSurfaceVariant,
     onSurfaceVariant = DarkInkSecondary,
+    surfaceContainerLowest = Color(0xFF07110C),
+    surfaceContainerLow = DarkCanvas,
+    surfaceContainer = DarkCardSurface,
+    surfaceContainerHigh = DarkSurfaceVariant,
+    surfaceContainerHighest = ForestElevated,
+    inverseSurface = CanvasOffWhite,
+    inverseOnSurface = DeepForestGreen,
+    inversePrimary = DeepForestGreen,
     outline = DarkCardOutline,
     outlineVariant = DarkLimeTintBorder,
     error = DarkStatusError,
@@ -153,10 +173,37 @@ private val TarapurShapes = Shapes(
 @Composable
 fun TarapurTheme(
     darkTheme: Boolean = false,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) TarapurDarkColorScheme else TarapurLightColorScheme
-    val extendedColors = if (darkTheme) DarkExtendedColors else LightExtendedColors
+    val context = LocalContext.current
+    val colorScheme = when {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
+        darkTheme -> TarapurDarkColorScheme
+        else -> TarapurLightColorScheme
+    }
+
+    val extendedColors = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val base = if (darkTheme) DarkExtendedColors else LightExtendedColors
+        base.copy(
+            canvas = colorScheme.background,
+            cardSurface = colorScheme.surfaceContainerLow,
+            subtleSurface = colorScheme.surfaceContainer,
+            cardBorder = colorScheme.outlineVariant,
+            inkPrimary = colorScheme.onSurface,
+            inkSecondary = colorScheme.onSurfaceVariant,
+            headingAccent = colorScheme.primary,
+            primaryActionBg = colorScheme.primary,
+            primaryActionFg = colorScheme.onPrimary,
+            limeTintBg = colorScheme.primaryContainer,
+            limeTintFg = colorScheme.onPrimaryContainer,
+            limeTintBorder = colorScheme.primary.copy(alpha = 0.45f)
+        )
+    } else {
+        if (darkTheme) DarkExtendedColors else LightExtendedColors
+    }
 
     CompositionLocalProvider(LocalTarapurColors provides extendedColors) {
         MaterialTheme(

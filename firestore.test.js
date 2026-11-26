@@ -501,4 +501,88 @@ test("Helper Multi-ID KYC & Task Poster Visibility: Helper submits full KYC; Adm
   await assertFails(charlieDb.collection("helper_applications").where("posterUserId", "==", BOB_UID).get());
 });
 
+// Live Bihar & Tarapur Notices: public active read, Admin-only CRUD/pin, strict official URL enforcement
+test("Bihar Notices: Guest/User reads active notices only; Admin CRUD/Pin succeeds; non-official URLs & non-admin writes fail", async () => {
+  const guestDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com" }).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL }).firestore();
+  const created = new Date(Date.now() - 5000);
+
+  const validNotice = {
+    title: "Bihar PMS BC/EBC 2026-27 Last Date",
+    summary: "Registration & Finalization open 12 Nov - 30 Nov 2026. Ensure Aadhaar-Bank NPCI DBT seeding.",
+    category: "Scholarship",
+    deadlineText: "12 Nov – 30 Nov 2026",
+    officialUrl: "https://pmsonline.bihar.gov.in/",
+    urgent: true,
+    pinned: true,
+    active: true,
+    createdAt: created,
+    updatedAt: created,
+  };
+
+  // Non-admin and guest CANNOT create notices
+  await assertFails(guestDb.collection("bihar_notices").doc("notice_guest").set(validNotice));
+  await assertFails(aliceDb.collection("bihar_notices").doc("notice_alice").set(validNotice));
+
+  // Admin CANNOT save third-party private blog URLs
+  await assertFails(
+    adminDb.collection("bihar_notices").doc("notice_blog").set({
+      ...validNotice,
+      officialUrl: "https://some-private-blog.com/bihar-scholarship",
+    })
+  );
+
+  // Admin CAN create valid official active & inactive notices
+  await assertSucceeds(adminDb.collection("bihar_notices").doc("notice_1").set(validNotice));
+  await assertSucceeds(
+    adminDb.collection("bihar_notices").doc("notice_hidden").set({
+      ...validNotice,
+      title: "Draft Munger University Notice",
+      category: "Munger University",
+      officialUrl: "https://mungeruniversity.ac.in/AllNotification",
+      active: false,
+      pinned: false,
+    })
+  );
+
+  // Guest & normal user CAN query active==true notices and get active doc
+  await assertSucceeds(guestDb.collection("bihar_notices").where("active", "==", true).get());
+  await assertSucceeds(guestDb.collection("bihar_notices").doc("notice_1").get());
+  await assertSucceeds(aliceDb.collection("bihar_notices").where("active", "==", true).get());
+
+  // Guest & normal user CANNOT read hidden (active==false) or unfiltered list
+  await assertFails(guestDb.collection("bihar_notices").doc("notice_hidden").get());
+  await assertFails(guestDb.collection("bihar_notices").get());
+  await assertFails(aliceDb.collection("bihar_notices").get());
+
+  // Admin CAN list all notices, toggle pin/edit, and delete
+  await assertSucceeds(adminDb.collection("bihar_notices").get());
+  await assertSucceeds(
+    adminDb.collection("bihar_notices").doc("notice_1").update({
+      pinned: false,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  // Reject createdAt tampering
+  await assertFails(
+    adminDb.collection("bihar_notices").doc("notice_1").update({
+      createdAt: new Date(Date.now() - 500),
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  // Regular user CANNOT update or delete
+  await assertFails(
+    aliceDb.collection("bihar_notices").doc("notice_1").update({
+      pinned: true,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(aliceDb.collection("bihar_notices").doc("notice_1").delete());
+
+  // Admin CAN delete
+  await assertSucceeds(adminDb.collection("bihar_notices").doc("notice_hidden").delete());
+});
+
+
 

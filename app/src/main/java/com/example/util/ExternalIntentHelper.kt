@@ -95,4 +95,38 @@ object ExternalIntentHelper {
             ).show()
         }
     }
+
+    fun openGoogleMapsDirections(context: Context, locationQuery: String) {
+        val cleanQuery = locationQuery.trim()
+        if (cleanQuery.isBlank()) return
+        val mapsUrl = "https://www.google.com/maps/search/?api=1&query=${Uri.encode(cleanQuery)}"
+        openOfficialPortal(context, mapsUrl)
+    }
+
+    fun openGoogleMapsTurnByTurn(
+        context: Context,
+        latitude: Double,
+        longitude: Double,
+        label: String
+    ) {
+        val destQuery = if (label.isNotBlank()) {
+            Uri.encode("$label, Tarapur, Munger, Bihar 813221")
+        } else {
+            "$latitude,$longitude"
+        }
+        val directionsUrl =
+            "https://www.google.com/maps/dir/?api=1&destination=$latitude,$longitude&destination_place_id=&travelmode=driving&query=$destQuery"
+        val geoNavIntent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("google.navigation:q=$latitude,$longitude")
+        ).apply {
+            setPackage("com.google.android.apps.maps")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            context.startActivity(geoNavIntent)
+        } catch (_: Exception) {
+            openOfficialPortal(context, directionsUrl)
+        }
+    }
 }
