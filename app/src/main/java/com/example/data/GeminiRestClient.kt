@@ -56,16 +56,13 @@ internal object GeminiRestClient {
     private const val DEFAULT_MAX_OUTPUT_TOKENS = 2048
     private const val DISCOVERY_CACHE_TTL_MS = 10 * 60 * 1000L
 
-    // Ordered from fastest low-latency Gemini models to fallback flash/pro models.
+    // Ordered from fastest low-latency Gemini models to fallback flash models.
     private val DEFAULT_MODEL_CANDIDATES: List<String> = listOf(
-        "gemini-2.5-flash-lite",
-        "gemini-2.5-flash",
-        "gemini-2.0-flash-lite",
-        "gemini-2.0-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.5-flash",
         "gemini-flash-lite-latest",
         "gemini-flash-latest",
-        "gemini-3-flash-preview",
-        "gemini-2.5-pro"
+        "gemini-3-flash-preview"
     )
 
     private val TRANSIENT_HTTP_CODES = setOf(429, 500, 502, 503, 504)
@@ -195,7 +192,7 @@ internal object GeminiRestClient {
 
     private fun supportsZeroThinkingBudget(model: String): Boolean {
         val lower = model.lowercase()
-        return ("2.5-flash" in lower || "flash-latest" in lower || "flash-lite-latest" in lower) &&
+        return "2.5-flash" in lower &&
             "pro" !in lower &&
             model !in sessionNoThinkingConfigModels
     }
@@ -322,7 +319,9 @@ internal object GeminiRestClient {
                 }
             }
 
-            throw (lastTransientError ?: lastError ?: IllegalStateException("AI server se jawab nahi mil paya."))
+            val finalError = lastTransientError ?: lastError ?: IllegalStateException("AI server se jawab nahi mil paya.")
+            Log.e(TAG, "All Gemini models failed for generateJsonText: ${finalError.message}")
+            throw finalError
         }
     }
 
@@ -338,15 +337,27 @@ internal object GeminiRestClient {
     ): GeminiGroundedResponse = withContext(Dispatchers.IO) {
         val apiKey = resolveApiKey()
         withTimeout(REQUEST_TIMEOUT_MS) {
-            val groundedCandidates = listOf(
-                "gemini-2.5-flash",
-                "gemini-2.5-flash-lite",
-                "gemini-2.0-flash",
-                "gemini-flash-latest"
-            ).filter { it !in sessionUnavailableModels }
+            val groundedQueue = LinkedHashSet<String>().apply {
+                listOf(
+                    "gemini-3.5-flash",
+                    "gemini-3.5-flash-lite",
+                    "gemini-flash-latest",
+                    "gemini-flash-lite-latest",
+                    "gemini-3-flash-preview"
+                ).forEach { if (it !in sessionUnavailableModels) add(it) }
+                discoveredModelsCache.forEach { if (it !in sessionUnavailableModels) add(it) }
+            }.toMutableList()
 
+            val tried = mutableSetOf<String>()
+            var discoveryAttempted = false
             var lastError: Throwable? = null
-            for (model in groundedCandidates) {
+            var index = 0
+            while (index < groundedQueue.size) {
+                val model = groundedQueue[index]
+                index += 1
+                if (model in tried || model in sessionUnavailableModels) continue
+                tried.add(model)
+
                 try {
                     val result = executeGroundedGenerateContent(
                         model = model,
@@ -363,6 +374,12 @@ internal object GeminiRestClient {
                 } catch (e: GeminiRestException) {
                     lastError = e
                     if (isApiKeyOrAuthError(e)) throw e
+                    val isModelMissing = e.httpCode == 404 ||
+                        e.apiStatus.equals("NOT_FOUND", ignoreCase = true)
+                    if (isModelMissing) {
+                        sessionUnavailableModels.add(model)
+                        if (lastWorkingModel == model) lastWorkingModel = null
+                    }
                     Log.w(TAG, "Grounded search failed on $model (HTTP ${e.httpCode}): ${e.message}")
                     if (e.httpCode == 400) {
                         // Try once without google_search tool if model rejects search tool
@@ -379,6 +396,10 @@ internal object GeminiRestClient {
                             // Continue to next model
                         }
                     }
+                    if (!discoveryAttempted) {
+                        discoveryAttempted = true
+                        discoverAndEnqueueLiveModels(apiKey, tried, groundedQueue, index)
+                    }
                     delay(80L)
                 } catch (e: Exception) {
                     lastError = e
@@ -386,7 +407,9 @@ internal object GeminiRestClient {
                     delay(80L)
                 }
             }
-            throw (lastError ?: IllegalStateException("Google Search Grounding se jawab nahi mil paya."))
+            val finalError = lastError ?: IllegalStateException("Google Search Grounding se jawab nahi mil paya.")
+            Log.e(TAG, "All Gemini models failed for generateGroundedText: ${finalError.message}")
+            throw finalError
         }
     }
 
@@ -801,10 +824,17 @@ internal object GeminiRestClient {
             if (statusCode !in 200..299) {
                 val (apiStatus, apiMessage) = parseErrorDetails(responseBody)
                 val safeMessage = apiMessage.replace(apiKey, "***")
-                Log.e(
-                    TAG,
-                    "Gemini REST API [$model] failed with HTTP $statusCode (status=${apiStatus ?: "UNKNOWN"}): $safeMessage"
-                )
+                if (statusCode == 401 || statusCode == 403) {
+                    Log.e(
+                        TAG,
+                        "Gemini REST API [$model] auth failed with HTTP $statusCode (status=${apiStatus ?: "UNKNOWN"}): $safeMessage"
+                    )
+                } else {
+                    Log.w(
+                        TAG,
+                        "Gemini REST API [$model] returned HTTP $statusCode (status=${apiStatus ?: "UNKNOWN"}): $safeMessage"
+                    )
+                }
                 throw GeminiRestException(
                     httpCode = statusCode,
                     apiStatus = apiStatus,

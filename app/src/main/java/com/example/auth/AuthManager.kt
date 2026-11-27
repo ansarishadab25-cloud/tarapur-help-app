@@ -151,7 +151,7 @@ fun onGoogleSignInClicked(
     if (clientId == null) {
         Log.w(TAG, "Google Sign-In aborted: default_web_client_id is missing or a placeholder.")
         onAuthError(
-            "Google Sign-In configuration missing/placeholder (google-services.json ke bina build hua APK). AI Studio se latest Debug APK install karein ya Email & Password se login karein."
+            "Is APK me real Firebase google-services.json shamil nahi hai. Seedha AI Studio se APK download karke install karein (ya GitHub Actions me GOOGLE_SERVICES_JSON secret add karke rebuild karein)."
         )
         return
     }
