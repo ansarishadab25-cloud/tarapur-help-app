@@ -33,6 +33,7 @@
         "voterIdDocUploaded": "optional boolean",
         "digiLockerStatus": "optional enum(NOT_STARTED, INITIATED, SUBMITTED, VERIFIED)",
         "aadhaarEsignStatus": "optional enum(NOT_STARTED, INITIATED, SUBMITTED, VERIFIED)",
+        "favoritePortalIds": "optional array of string (0..30 saved official government portal IDs)",
         "createdAt": "server timestamp",
         "updatedAt": "server timestamp"
       }
@@ -59,7 +60,7 @@
     },
     "helper_applications": {
       "path": "/helper_applications/{applicationId}",
-      "access": "Helper owner read/create/complete/delete (blocked users denied); Task Poster read for posterUserId==uid (masked KYC summary only); Admin full read/delete",
+      "access": "Helper owner read/create/complete/delete (blocked users denied); Task Poster read/accept/complete for posterUserId==uid (masked KYC summary only); Live GPS fields (helperLat/helperLng by Helper, creatorLat/creatorLng by Poster) strictly editable ONLY while status=='ACCEPTED' and NEVER exposed publicly; Admin full read/delete",
       "fields": {
         "userId": "string (helper uid)",
         "helperName": "string (1..80)",
@@ -80,7 +81,12 @@
         "helperDigiLockerStatus": "optional enum(NOT_STARTED, INITIATED, SUBMITTED, VERIFIED)",
         "helperAadhaarEsignStatus": "optional enum(NOT_STARTED, INITIATED, SUBMITTED, VERIFIED)",
         "helperSkill": "optional string (0..100)",
-        "status": "enum(APPLIED, COMPLETED)",
+        "status": "enum(APPLIED, ACCEPTED, COMPLETED)",
+        "helperLat": "optional number (-90..90, strictly private to poster & accepted helper)",
+        "helperLng": "optional number (-180..180, strictly private to poster & accepted helper)",
+        "creatorLat": "optional number (-90..90, strictly private to poster & accepted helper)",
+        "creatorLng": "optional number (-180..180, strictly private to poster & accepted helper)",
+        "locationUpdatedAt": "optional server timestamp",
         "createdAt": "server timestamp",
         "updatedAt": "server timestamp"
       }

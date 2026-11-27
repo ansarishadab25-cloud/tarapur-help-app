@@ -68,10 +68,14 @@ import com.example.data.AppThemeMode
 import com.example.data.ForumPost
 import com.example.data.ForumReply
 import com.example.data.HelpTask
+import com.example.data.HelperApplication
+import com.example.data.SevaScoreSummary
 import com.example.data.TarapurConstants
 import com.example.data.UserProfile
 import com.example.ui.ActiveForumConversation
 import com.example.ui.UiState
+import com.example.ui.components.FavoriteGovPortalsCard
+import com.example.ui.components.SevaScoreCard
 import com.example.ui.components.UserProfileFirestoreComponent
 import com.example.ui.components.VerificationStepBadge
 import com.example.ui.components.WardDropdownField
@@ -92,11 +96,14 @@ fun ProfileScreen(
     authEmail: String,
     tasksPostedCount: Int,
     tasksHelpedCount: Int,
+    sevaScoreSummary: SevaScoreSummary = SevaScoreSummary(),
     myPostedForumPostsState: UiState<List<ForumPost>> = UiState.Success(emptyList()),
     myPostedTasksState: UiState<List<HelpTask>> = UiState.Success(emptyList()),
+    incomingApplications: List<HelperApplication> = emptyList(),
     forumRepliesByPostId: Map<String, List<ForumReply>> = emptyMap(),
     activeChatConversationsState: UiState<List<ActiveForumConversation>> = UiState.Success(emptyList()),
     isSubmitting: Boolean = false,
+    onToggleFavoritePortal: (String) -> Unit = {},
     onSavePersonalInfo: (
         displayName: String,
         whatsappNumber: String,
@@ -106,11 +113,13 @@ fun ProfileScreen(
     ) -> Unit = { _, _, _, _, _ -> },
     onUpdateForumPostStatus: (postId: String, status: String) -> Unit = { _, _ -> },
     onDeleteForumPost: (postId: String) -> Unit = {},
+    onEditTask: (HelpTask, String, String, Int, String, String, () -> Unit) -> Unit = { _, _, _, _, _, _, _ -> },
     onMarkTaskCompleted: (taskId: String) -> Unit = {},
     onDeleteTask: (taskId: String) -> Unit = {},
     onOpenPrivateChat: (ForumReply) -> Unit = {},
     onOpenForumTab: () -> Unit = {},
     onOpenCreateTask: () -> Unit = {},
+    onOpenMyPostedTasksTab: () -> Unit = {},
     themeMode: AppThemeMode = AppThemeMode.LIGHT,
     isDarkMode: Boolean,
     useDynamicColor: Boolean = false,
@@ -486,6 +495,24 @@ fun ProfileScreen(
                 }
             }
 
+            // Community Seva Score Card (Transparent Contribution Tier & Breakdown)
+            item {
+                SevaScoreCard(
+                    summary = sevaScoreSummary,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+
+            // Saved Favorite Government Portals Card (Firestore Synced)
+            item {
+                FavoriteGovPortalsCard(
+                    savedPortalIds = profile?.favoritePortalIds.orEmpty(),
+                    isSubmitting = isSubmitting,
+                    onToggleFavoritePortal = onToggleFavoritePortal,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+
             // Firestore User Profile Component (Saved Personal Info, Posted Help Requests, Active Chats)
             item {
                 UserProfileFirestoreComponent(
@@ -494,6 +521,7 @@ fun ProfileScreen(
                     authEmail = authEmail,
                     myPostedForumPostsState = myPostedForumPostsState,
                     myPostedTasksState = myPostedTasksState,
+                    incomingApplications = incomingApplications,
                     repliesByPostId = forumRepliesByPostId,
                     activeChatConversationsState = activeChatConversationsState,
                     isSubmitting = isSubmitting,
@@ -501,11 +529,13 @@ fun ProfileScreen(
                     onOpenKycModal = onOpenKycModal,
                     onUpdateForumPostStatus = onUpdateForumPostStatus,
                     onDeleteForumPost = onDeleteForumPost,
+                    onEditTask = onEditTask,
                     onMarkTaskCompleted = onMarkTaskCompleted,
                     onDeleteTask = onDeleteTask,
                     onOpenPrivateChat = onOpenPrivateChat,
                     onOpenForumTab = onOpenForumTab,
                     onOpenCreateTask = onOpenCreateTask,
+                    onOpenMyPostedTasksTab = onOpenMyPostedTasksTab,
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }

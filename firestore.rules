@@ -150,6 +150,7 @@ service cloud.firestore {
              (!('voterIdDocUploaded' in data) || data.voterIdDocUploaded is bool) &&
              (!('digiLockerStatus' in data) || isValidVerificationStepStatus(data.digiLockerStatus)) &&
              (!('aadhaarEsignStatus' in data) || isValidVerificationStepStatus(data.aadhaarEsignStatus)) &&
+             (!('favoritePortalIds' in data) || (data.favoritePortalIds is list && data.favoritePortalIds.size() <= 30)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -201,7 +202,12 @@ service cloud.firestore {
              (!('helperDigiLockerStatus' in data) || isValidVerificationStepStatus(data.helperDigiLockerStatus)) &&
              (!('helperAadhaarEsignStatus' in data) || isValidVerificationStepStatus(data.helperAadhaarEsignStatus)) &&
              (!('helperSkill' in data) || (data.helperSkill is string && data.helperSkill.size() <= 100)) &&
-             data.status is string && data.status in ['APPLIED', 'COMPLETED'] &&
+             (!('helperLat' in data) || (data.helperLat is number && data.helperLat >= -90 && data.helperLat <= 90)) &&
+             (!('helperLng' in data) || (data.helperLng is number && data.helperLng >= -180 && data.helperLng <= 180)) &&
+             (!('creatorLat' in data) || (data.creatorLat is number && data.creatorLat >= -90 && data.creatorLat <= 90)) &&
+             (!('creatorLng' in data) || (data.creatorLng is number && data.creatorLng >= -180 && data.creatorLng <= 180)) &&
+             (!('locationUpdatedAt' in data) || (data.locationUpdatedAt is timestamp && data.locationUpdatedAt <= request.time)) &&
+             data.status is string && data.status in ['APPLIED', 'ACCEPTED', 'COMPLETED'] &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -248,7 +254,7 @@ service cloud.firestore {
                          'kycVerificationMethod', 'kycDigiLockerRef', 'kycAadhaarEsignRef',
                          'kycFullAddress', 'kycPrimarySkill', 'kycArea', 'kycDocAttached',
                          'panDocUploaded', 'aadhaarDocUploaded', 'voterIdDocUploaded',
-                         'digiLockerStatus', 'aadhaarEsignStatus',
+                         'digiLockerStatus', 'aadhaarEsignStatus', 'favoritePortalIds',
                          'createdAt', 'updatedAt'
                        ]);
 
@@ -274,7 +280,7 @@ service cloud.firestore {
             (
               incoming().kycStatus == existing().kycStatus &&
               incoming().diff(existing()).affectedKeys().hasOnly([
-                'displayName', 'preferredArea', 'whatsappNumber', 'availableVolunteer', 'updatedAt'
+                'displayName', 'preferredArea', 'whatsappNumber', 'availableVolunteer', 'favoritePortalIds', 'updatedAt'
               ])
             ) ||
             // DigiLocker / Aadhaar eSign step initiation or reference submission (never self-verified)
@@ -422,14 +428,46 @@ service cloud.firestore {
       allow update: if isSignedIn() &&
                        !isUserBlocked() &&
                        isValidId(applicationId) &&
-                       (isAdmin() || existing().userId == request.auth.uid) &&
                        isValidHelperApplication(incoming(), existing().userId) &&
                        existing().status != 'COMPLETED' &&
                        incoming().userId == existing().userId &&
                        incoming().taskId == existing().taskId &&
-                       incoming().createdAt == existing().createdAt &&
-                       incoming().status == 'COMPLETED' &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+                       incoming().get('posterUserId', '') == existing().get('posterUserId', '') &&
+                       incoming().createdAt == existing().createdAt && (
+        // 1. Task Creator accepts an APPLIED helper
+        (
+          existing().get('posterUserId', '') == request.auth.uid &&
+          existing().status == 'APPLIED' &&
+          incoming().status == 'ACCEPTED' &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        ) ||
+        // 2. Helper, Task Creator, or Admin marks the active application COMPLETED
+        (
+          (isAdmin() || existing().userId == request.auth.uid || existing().get('posterUserId', '') == request.auth.uid) &&
+          incoming().status == 'COMPLETED' &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        ) ||
+        // 3. Accepted Helper updates ONLY their own live GPS coordinates while status == 'ACCEPTED'
+        (
+          existing().userId == request.auth.uid &&
+          existing().status == 'ACCEPTED' &&
+          incoming().status == 'ACCEPTED' &&
+          incoming().keys().hasAll(['helperLat', 'helperLng', 'locationUpdatedAt']) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'helperLat', 'helperLng', 'locationUpdatedAt', 'updatedAt'
+          ])
+        ) ||
+        // 4. Task Creator updates ONLY their own live GPS coordinates while status == 'ACCEPTED'
+        (
+          existing().get('posterUserId', '') == request.auth.uid &&
+          existing().status == 'ACCEPTED' &&
+          incoming().status == 'ACCEPTED' &&
+          incoming().keys().hasAll(['creatorLat', 'creatorLng', 'locationUpdatedAt']) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'creatorLat', 'creatorLng', 'locationUpdatedAt', 'updatedAt'
+          ])
+        )
+      );
 
       allow delete: if isValidId(applicationId) && (
         isAdmin() || (isSignedIn() && existing().userId == request.auth.uid)

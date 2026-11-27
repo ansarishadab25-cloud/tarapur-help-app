@@ -17,6 +17,13 @@ object TarapurConstants {
     const val TASK_STATUS_APPROVED = "approved"
     const val TASK_STATUS_COMPLETED = "completed"
 
+    const val APP_STATUS_APPLIED = "APPLIED"
+    const val APP_STATUS_ACCEPTED = "ACCEPTED"
+    const val APP_STATUS_COMPLETED = "COMPLETED"
+
+    const val TARAPUR_DEFAULT_LAT = 25.1615
+    const val TARAPUR_DEFAULT_LNG = 86.6522
+
     const val CATEGORY_QUICK_HELP = "Quick Help"
     const val CATEGORY_PICKUP_DELIVERY = "Pickup & Delivery"
     const val CATEGORY_REPAIR_TECH = "Repair & Tech"
@@ -286,6 +293,7 @@ data class UserProfile(
     val aadhaarEsignStatus: String = TarapurConstants.VERIFY_NOT_STARTED,
     val blocked: Boolean = false,
     val availableVolunteer: Boolean = false,
+    val favoritePortalIds: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -334,7 +342,12 @@ data class HelperApplication(
     val helperDigiLockerStatus: String = TarapurConstants.VERIFY_NOT_STARTED,
     val helperAadhaarEsignStatus: String = TarapurConstants.VERIFY_NOT_STARTED,
     val helperSkill: String = "",
-    val status: String = "APPLIED",
+    val status: String = TarapurConstants.APP_STATUS_APPLIED,
+    val helperLat: Double? = null,
+    val helperLng: Double? = null,
+    val creatorLat: Double? = null,
+    val creatorLng: Double? = null,
+    @ServerTimestamp val locationUpdatedAt: Timestamp? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

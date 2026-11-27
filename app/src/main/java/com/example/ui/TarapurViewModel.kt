@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -7,6 +8,7 @@ import com.example.data.AiShikayatResult
 import com.example.data.BiharNoticeAlert
 import com.example.data.CachedLiveUpdatesBundle
 import com.example.data.CivicComplaint
+import com.example.data.FavoritePortalCatalog
 import com.example.data.ForumChatMessage
 import com.example.data.ForumConstants
 import com.example.data.ForumPost
@@ -18,6 +20,8 @@ import com.example.data.LiveBiharSearchResult
 import com.example.data.LiveOfficialUpdateItem
 import com.example.data.LiveOfficialUpdatesCacheStore
 import com.example.data.SarkariUpdateTopic
+import com.example.data.SevaScoreCalculator
+import com.example.data.SevaScoreSummary
 import com.example.data.ShikayatAiService
 import com.example.data.SupportUpiSettings
 import com.example.data.TarapurAiAssistantResult
@@ -30,6 +34,7 @@ import com.example.data.TarapurSarkariUpdatesCacheStore
 import com.example.data.UserProfile
 import com.example.data.cache.AiQueryCacheEntity
 import com.example.data.cache.AiQueryCacheRepository
+import com.example.util.LiveLocationTracker
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -224,6 +229,11 @@ class TarapurViewModel(
 
     private val _isSubmitting = MutableStateFlow(false)
     val isSubmitting: StateFlow<Boolean> = _isSubmitting.asStateFlow()
+
+    private val liveLocationTracker = LiveLocationTracker()
+    private val _activeTrackingAppId = MutableStateFlow<String?>(null)
+    val activeTrackingAppId: StateFlow<String?> = _activeTrackingAppId.asStateFlow()
+    private var activeTrackingTaskId: String? = null
 
     private val shikayatAiService = ShikayatAiService()
     private val _aiShikayatState = MutableStateFlow<AiShikayatUiState>(AiShikayatUiState.Idle)
@@ -686,6 +696,69 @@ class TarapurViewModel(
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
         initialValue = if (currentUserId.isNullOrBlank()) UiState.Success(emptyList()) else UiState.Loading
     )
+
+    val sevaScoreSummary: StateFlow<SevaScoreSummary> = if (currentUserId.isNullOrBlank()) {
+        flowOf(SevaScoreSummary())
+    } else {
+        combine(
+            userProfileState,
+            myApplicationsState,
+            myPostedTasksState,
+            myComplaintsState,
+            forumRepliesByPostId,
+            myPostedForumPostsState
+        ) { arr ->
+            @Suppress("UNCHECKED_CAST")
+            val profile = (arr[0] as UiState<UserProfile?> as? UiState.Success)?.data
+            @Suppress("UNCHECKED_CAST")
+            val apps = (arr[1] as UiState<List<HelperApplication>> as? UiState.Success)?.data.orEmpty()
+            @Suppress("UNCHECKED_CAST")
+            val tasks = (arr[2] as UiState<List<HelpTask>> as? UiState.Success)?.data.orEmpty()
+            @Suppress("UNCHECKED_CAST")
+            val complaints = (arr[3] as UiState<List<CivicComplaint>> as? UiState.Success)?.data.orEmpty()
+            @Suppress("UNCHECKED_CAST")
+            val repliesMap = arr[4] as Map<String, List<ForumReply>>
+            @Suppress("UNCHECKED_CAST")
+            val forumPosts = (arr[5] as UiState<List<ForumPost>> as? UiState.Success)?.data.orEmpty()
+            val myVolunteerReplies = repliesMap.values.flatten().filter { it.volunteerId == currentUserId }
+            SevaScoreCalculator.calculate(
+                profile = profile,
+                myApplications = apps,
+                myPostedTasks = tasks,
+                myComplaints = complaints,
+                myForumReplies = myVolunteerReplies,
+                myForumPosts = forumPosts
+            )
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = SevaScoreSummary()
+    )
+
+    init {
+        // Auto-stop live GPS tracking if the tracked application is completed, withdrawn, or deleted by either party
+        if (!currentUserId.isNullOrBlank()) {
+            viewModelScope.launch {
+                combine(
+                    myApplicationsState,
+                    incomingTaskApplicationsState,
+                    _activeTrackingAppId
+                ) { myAppsState, incomingState, trackedId ->
+                    Triple(myAppsState, incomingState, trackedId)
+                }.collect { (myAppsState, incomingState, trackedId) ->
+                    if (trackedId.isNullOrBlank()) return@collect
+                    if (myAppsState is UiState.Loading || incomingState is UiState.Loading) return@collect
+                    val allApps = (myAppsState as? UiState.Success)?.data.orEmpty() +
+                        (incomingState as? UiState.Success)?.data.orEmpty()
+                    val trackedApp = allApps.firstOrNull { it.id == trackedId }
+                    if (trackedApp == null || trackedApp.status != TarapurConstants.APP_STATUS_ACCEPTED) {
+                        stopLiveLocationTracking(showFeedback = false)
+                    }
+                }
+            }
+        }
+    }
 
     fun selectTab(tab: MainTab, recordHistory: Boolean = true) {
         val target = NavEntry(
@@ -1256,16 +1329,63 @@ class TarapurViewModel(
     }
 
     fun markTaskCompleted(taskId: String) {
+        if (activeTrackingTaskId == taskId) {
+            stopLiveLocationTracking(showFeedback = false)
+        }
         viewModelScope.launch {
             repository.markTaskCompleted(taskId).onSuccess {
-                _snackbarMessages.tryEmit("Task marked as completed!")
+                // Also mark any accepted helper applications for this task completed so live tracking closes cleanly
+                val incoming = (incomingTaskApplicationsState.value as? UiState.Success)?.data.orEmpty()
+                incoming.filter {
+                    it.taskId == taskId && it.status == TarapurConstants.APP_STATUS_ACCEPTED
+                }.forEach { app ->
+                    repository.markApplicationCompleted(app.id)
+                }
+                _snackbarMessages.tryEmit("Task marked as completed! Live tracking band ho gayi hai.")
             }.onFailure { err ->
                 _snackbarMessages.tryEmit(err.message ?: "Unable to update task.")
             }
         }
     }
 
+    fun updateTaskDetails(
+        task: HelpTask,
+        title: String,
+        description: String,
+        budgetInr: Int,
+        endDate: String,
+        area: String,
+        onSuccess: () -> Unit = {}
+    ) {
+        if (isCurrentUserBlocked()) {
+            _snackbarMessages.tryEmit("Aapka account blocked hai.")
+            return
+        }
+        viewModelScope.launch {
+            _isSubmitting.value = true
+            val result = repository.updateTaskDetails(
+                taskId = task.id,
+                title = title,
+                description = description,
+                budgetInr = budgetInr,
+                endDate = endDate,
+                area = area,
+                isBloodTask = task.category == TarapurConstants.CATEGORY_URGENT_BLOOD
+            )
+            _isSubmitting.value = false
+            result.onSuccess {
+                _snackbarMessages.tryEmit("Task details updated successfully!")
+                onSuccess()
+            }.onFailure { err ->
+                _snackbarMessages.tryEmit(err.message ?: "Task update nahi ho paya.")
+            }
+        }
+    }
+
     fun deleteTask(taskId: String) {
+        if (activeTrackingTaskId == taskId) {
+            stopLiveLocationTracking(showFeedback = false)
+        }
         viewModelScope.launch {
             repository.deleteTask(taskId).onSuccess {
                 _snackbarMessages.tryEmit("Task removed.")
@@ -1275,10 +1395,86 @@ class TarapurViewModel(
         }
     }
 
+    fun acceptHelperApplication(applicationId: String) {
+        if (isCurrentUserBlocked()) {
+            _snackbarMessages.tryEmit("Aapka account blocked hai.")
+            return
+        }
+        viewModelScope.launch {
+            _isSubmitting.value = true
+            val result = repository.acceptHelperApplication(applicationId)
+            _isSubmitting.value = false
+            result.onSuccess {
+                _snackbarMessages.tryEmit("Helper accepted! Ab aap dono Live Location Tracking chalu kar sakte hain.")
+            }.onFailure { err ->
+                _snackbarMessages.tryEmit(err.message ?: "Helper accept nahi ho paya.")
+            }
+        }
+    }
+
+    fun startLiveLocationTracking(
+        context: Context,
+        application: HelperApplication,
+        isCreator: Boolean
+    ) {
+        if (isGuest || currentUserId.isNullOrBlank()) {
+            _snackbarMessages.tryEmit("Live location ke liye login zaroori hai.")
+            return
+        }
+        if (application.status != TarapurConstants.APP_STATUS_ACCEPTED) {
+            _snackbarMessages.tryEmit("Sirf ACCEPTED active task par hi live location chalu ho sakti hai.")
+            return
+        }
+
+        val started = liveLocationTracker.startTracking(
+            context = context,
+            intervalMs = 12_000L,
+            onLocationUpdate = { lat, lng ->
+                viewModelScope.launch {
+                    repository.updateApplicationLiveLocation(
+                        applicationId = application.id,
+                        isCreator = isCreator,
+                        lat = lat,
+                        lng = lng
+                    ).onFailure { err ->
+                        if (err is FirebaseFirestoreException &&
+                            err.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+                        ) {
+                            stopLiveLocationTracking(showFeedback = false)
+                        }
+                    }
+                }
+            },
+            onError = { errMsg ->
+                _activeTrackingAppId.value = null
+                activeTrackingTaskId = null
+                _snackbarMessages.tryEmit(errMsg)
+            }
+        )
+        if (started) {
+            _activeTrackingAppId.value = application.id
+            activeTrackingTaskId = application.taskId
+            _snackbarMessages.tryEmit("Live location chalu ho gayi! Har 10–15 sec me safe GPS update hoga.")
+        }
+    }
+
+    fun stopLiveLocationTracking(showFeedback: Boolean = true) {
+        val wasTracking = _activeTrackingAppId.value != null
+        liveLocationTracker.stopTracking()
+        _activeTrackingAppId.value = null
+        activeTrackingTaskId = null
+        if (showFeedback && wasTracking) {
+            _snackbarMessages.tryEmit("Live location tracking band kar di gayi hai.")
+        }
+    }
+
     fun markApplicationCompleted(applicationId: String) {
+        if (_activeTrackingAppId.value == applicationId) {
+            stopLiveLocationTracking(showFeedback = false)
+        }
         viewModelScope.launch {
             repository.markApplicationCompleted(applicationId).onSuccess {
-                _snackbarMessages.tryEmit("Marked help as completed! Shukriya!")
+                _snackbarMessages.tryEmit("Marked help as completed! Live tracking band ho gayi — Shukriya!")
             }.onFailure { err ->
                 _snackbarMessages.tryEmit(err.message ?: "Unable to update status.")
             }
@@ -1286,13 +1482,51 @@ class TarapurViewModel(
     }
 
     fun withdrawApplication(applicationId: String) {
+        if (_activeTrackingAppId.value == applicationId) {
+            stopLiveLocationTracking(showFeedback = false)
+        }
         viewModelScope.launch {
             repository.withdrawApplication(applicationId).onSuccess {
-                _snackbarMessages.tryEmit("Application withdrawn.")
+                _snackbarMessages.tryEmit("Application withdrawn & tracking stopped.")
             }.onFailure { err ->
                 _snackbarMessages.tryEmit(err.message ?: "Unable to withdraw application.")
             }
         }
+    }
+
+    fun toggleFavoritePortal(portalId: String) {
+        val uid = currentUserId ?: return
+        val portal = FavoritePortalCatalog.findById(portalId) ?: return
+        val profile = (userProfileState.value as? UiState.Success)?.data
+        val currentIds = profile?.favoritePortalIds.orEmpty()
+        val updatedIds = if (portalId in currentIds) {
+            currentIds.filterNot { it == portalId }
+        } else {
+            (currentIds + portalId).distinct().take(30)
+        }
+        val wasAdded = portalId !in currentIds
+        viewModelScope.launch {
+            repository.updateFavoritePortals(
+                userId = uid,
+                portalIds = updatedIds,
+                fallbackDisplayName = profile?.displayName ?: authDisplayName,
+                fallbackEmail = profile?.email ?: authEmail
+            ).onSuccess {
+                val msg = if (wasAdded) {
+                    "${portal.title} Favorite Portals me save ho gaya!"
+                } else {
+                    "${portal.title} favorites se hataya gaya."
+                }
+                _snackbarMessages.tryEmit(msg)
+            }.onFailure { err ->
+                _snackbarMessages.tryEmit(err.message ?: "Favorite portal update nahi ho paya.")
+            }
+        }
+    }
+
+    override fun onCleared() {
+        liveLocationTracker.stopTracking()
+        super.onCleared()
     }
 
     fun showMessage(message: String) {

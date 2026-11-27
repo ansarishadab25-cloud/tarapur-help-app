@@ -945,6 +945,158 @@ test("Forum Categories, Post Status Lifecycle & Private Chat Sub-collection: str
   );
 });
 
+// 12. Favorite Gov Portals & Privacy-Safe Live Location Tracking (Accepted Tasks Only)
+test("Favorite Portals & Accepted Task Live Location: strictly isolated to Task Creator & Accepted Helper; blocked on public tasks & non-accepted status", async () => {
+  const guestDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com" }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@example.com" }).firestore();
+  const charlieDb = testEnv.authenticatedContext("charlie_tarapur_789", { email: "charlie@example.com" }).firestore();
+  const now = new Date(Date.now() - 5000);
+
+  // Alice creates profile and saves favorite government portals
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set(validProfilePayload(ALICE_UID, "alice@example.com", now))
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      favoritePortalIds: ["rtps_bihar", "bihar_bhumi", "tarapur_np"],
+      updatedAt: new Date(Date.now() - 4000),
+    })
+  );
+  // Bob cannot modify Alice's favorite portals
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).update({
+      favoritePortalIds: ["rtps_bihar"],
+      updatedAt: new Date(Date.now() - 3900),
+    })
+  );
+
+  // Public /tasks collection MUST reject any GPS fields (never expose GPS publicly on Home feed)
+  await assertFails(
+    bobDb.collection("tasks").doc("t_gps_leak").set(
+      validTaskPayload(BOB_UID, now, {
+        helperLat: 25.1615,
+        helperLng: 86.6522,
+      })
+    )
+  );
+
+  // Alice applies to Bob's task (status = APPLIED)
+  await assertSucceeds(
+    aliceDb.collection("helper_applications").doc("app_live_1").set(
+      validApplicationPayload(ALICE_UID, now, {
+        posterUserId: BOB_UID,
+        status: "APPLIED",
+      })
+    )
+  );
+
+  // Live location CANNOT be written while status is still APPLIED
+  await assertFails(
+    aliceDb.collection("helper_applications").doc("app_live_1").update({
+      helperLat: 25.1615,
+      helperLng: 86.6522,
+      locationUpdatedAt: new Date(Date.now() - 3500),
+      updatedAt: new Date(Date.now() - 3500),
+    })
+  );
+
+  // Helper (Alice) CANNOT self-accept her own application
+  await assertFails(
+    aliceDb.collection("helper_applications").doc("app_live_1").update({
+      status: "ACCEPTED",
+      updatedAt: new Date(Date.now() - 3400),
+    })
+  );
+
+  // Unrelated Charlie CANNOT accept Bob's task application
+  await assertFails(
+    charlieDb.collection("helper_applications").doc("app_live_1").update({
+      status: "ACCEPTED",
+      updatedAt: new Date(Date.now() - 3300),
+    })
+  );
+
+  // Task Creator (Bob) accepts Alice -> status becomes ACCEPTED
+  await assertSucceeds(
+    bobDb.collection("helper_applications").doc("app_live_1").update({
+      status: "ACCEPTED",
+      updatedAt: new Date(Date.now() - 3000),
+    })
+  );
+
+  // Accepted Helper (Alice) CAN update ONLY helperLat/helperLng
+  await assertSucceeds(
+    aliceDb.collection("helper_applications").doc("app_live_1").update({
+      helperLat: 25.1632,
+      helperLng: 86.6541,
+      locationUpdatedAt: new Date(Date.now() - 2500),
+      updatedAt: new Date(Date.now() - 2500),
+    })
+  );
+
+  // Helper (Alice) CANNOT overwrite creatorLat/creatorLng
+  await assertFails(
+    aliceDb.collection("helper_applications").doc("app_live_1").update({
+      creatorLat: 25.1615,
+      creatorLng: 86.6522,
+      locationUpdatedAt: new Date(Date.now() - 2400),
+      updatedAt: new Date(Date.now() - 2400),
+    })
+  );
+
+  // Task Creator (Bob) CAN update ONLY creatorLat/creatorLng
+  await assertSucceeds(
+    bobDb.collection("helper_applications").doc("app_live_1").update({
+      creatorLat: 25.1615,
+      creatorLng: 86.6522,
+      locationUpdatedAt: new Date(Date.now() - 2000),
+      updatedAt: new Date(Date.now() - 2000),
+    })
+  );
+
+  // Task Creator (Bob) CANNOT overwrite helperLat/helperLng
+  await assertFails(
+    bobDb.collection("helper_applications").doc("app_live_1").update({
+      helperLat: 25.1700,
+      helperLng: 86.6600,
+      locationUpdatedAt: new Date(Date.now() - 1900),
+      updatedAt: new Date(Date.now() - 1900),
+    })
+  );
+
+  // PRIVACY ISOLATION: Both Alice & Bob can read live coordinates; Guest & Charlie are strictly DENIED
+  await assertSucceeds(aliceDb.collection("helper_applications").doc("app_live_1").get());
+  await assertSucceeds(bobDb.collection("helper_applications").doc("app_live_1").get());
+  await assertFails(guestDb.collection("helper_applications").doc("app_live_1").get());
+  await assertFails(charlieDb.collection("helper_applications").doc("app_live_1").get());
+  await assertFails(
+    charlieDb.collection("helper_applications").doc("app_live_1").update({
+      helperLat: 25.16,
+      helperLng: 86.65,
+      locationUpdatedAt: new Date(Date.now() - 1800),
+      updatedAt: new Date(Date.now() - 1800),
+    })
+  );
+
+  // Task Creator (Bob) marks application COMPLETED -> further GPS writes are strictly DENIED
+  await assertSucceeds(
+    bobDb.collection("helper_applications").doc("app_live_1").update({
+      status: "COMPLETED",
+      updatedAt: new Date(Date.now() - 1500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("helper_applications").doc("app_live_1").update({
+      helperLat: 25.1640,
+      helperLng: 86.6550,
+      locationUpdatedAt: new Date(Date.now() - 1000),
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+});
+
+
 
 
 

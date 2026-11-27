@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -64,6 +65,7 @@ import com.example.data.ForumConstants
 import com.example.data.ForumPost
 import com.example.data.ForumReply
 import com.example.data.HelpTask
+import com.example.data.HelperApplication
 import com.example.data.TarapurConstants
 import com.example.data.UserProfile
 import com.example.ui.ActiveForumConversation
@@ -82,6 +84,7 @@ fun UserProfileFirestoreComponent(
     authEmail: String,
     myPostedForumPostsState: UiState<List<ForumPost>>,
     myPostedTasksState: UiState<List<HelpTask>>,
+    incomingApplications: List<HelperApplication> = emptyList(),
     repliesByPostId: Map<String, List<ForumReply>>,
     activeChatConversationsState: UiState<List<ActiveForumConversation>>,
     isSubmitting: Boolean,
@@ -95,11 +98,13 @@ fun UserProfileFirestoreComponent(
     onOpenKycModal: () -> Unit,
     onUpdateForumPostStatus: (postId: String, status: String) -> Unit,
     onDeleteForumPost: (postId: String) -> Unit,
+    onEditTask: (HelpTask, String, String, Int, String, String, () -> Unit) -> Unit = { _, _, _, _, _, _, _ -> },
     onMarkTaskCompleted: (taskId: String) -> Unit,
     onDeleteTask: (taskId: String) -> Unit,
     onOpenPrivateChat: (ForumReply) -> Unit,
     onOpenForumTab: () -> Unit,
     onOpenCreateTask: () -> Unit,
+    onOpenMyPostedTasksTab: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -118,13 +123,17 @@ fun UserProfileFirestoreComponent(
         PostedHelpRequestsCard(
             myForumPostsState = myPostedForumPostsState,
             myTasksState = myPostedTasksState,
+            incomingApplications = incomingApplications,
             repliesByPostId = repliesByPostId,
+            isSubmitting = isSubmitting,
             onUpdateForumPostStatus = onUpdateForumPostStatus,
             onDeleteForumPost = onDeleteForumPost,
+            onEditTask = onEditTask,
             onMarkTaskCompleted = onMarkTaskCompleted,
             onDeleteTask = onDeleteTask,
             onOpenForumTab = onOpenForumTab,
-            onOpenCreateTask = onOpenCreateTask
+            onOpenCreateTask = onOpenCreateTask,
+            onOpenMyPostedTasksTab = onOpenMyPostedTasksTab
         )
 
         ActiveChatConversationsCard(
@@ -447,20 +456,39 @@ private fun PersonalInfoRow(label: String, value: String) {
 private fun PostedHelpRequestsCard(
     myForumPostsState: UiState<List<ForumPost>>,
     myTasksState: UiState<List<HelpTask>>,
+    incomingApplications: List<HelperApplication>,
     repliesByPostId: Map<String, List<ForumReply>>,
+    isSubmitting: Boolean,
     onUpdateForumPostStatus: (postId: String, status: String) -> Unit,
     onDeleteForumPost: (postId: String) -> Unit,
+    onEditTask: (HelpTask, String, String, Int, String, String, () -> Unit) -> Unit,
     onMarkTaskCompleted: (taskId: String) -> Unit,
     onDeleteTask: (taskId: String) -> Unit,
     onOpenForumTab: () -> Unit,
-    onOpenCreateTask: () -> Unit
+    onOpenCreateTask: () -> Unit,
+    onOpenMyPostedTasksTab: () -> Unit
 ) {
     val colors = LocalTarapurColors.current
     var selectedFilter by rememberSaveable { mutableIntStateOf(0) } // 0=All, 1=Forum, 2=Tasks
+    var editingTask by remember { mutableStateOf<HelpTask?>(null) }
     val forumPosts = (myForumPostsState as? UiState.Success)?.data.orEmpty()
     val tasks = (myTasksState as? UiState.Success)?.data.orEmpty()
     val isLoading = myForumPostsState is UiState.Loading || myTasksState is UiState.Loading
     val errorMsg = (myForumPostsState as? UiState.Error)?.message ?: (myTasksState as? UiState.Error)?.message
+
+    val targetEditTask = editingTask
+    if (targetEditTask != null) {
+        EditPostedTaskDialog(
+            task = targetEditTask,
+            isSubmitting = isSubmitting,
+            onDismiss = { editingTask = null },
+            onSave = { title, desc, budget, endDate, area ->
+                onEditTask(targetEditTask, title, desc, budget, endDate, area) {
+                    editingTask = null
+                }
+            }
+        )
+    }
 
     Surface(
         color = colors.cardSurface,
@@ -601,8 +629,13 @@ private fun PostedHelpRequestsCard(
                     }
                     if (selectedFilter == 0 || selectedFilter == 2) {
                         tasks.forEach { task ->
+                            val taskApps = incomingApplications.filter { it.taskId == task.id }
                             ProfileTaskItem(
                                 task = task,
+                                applicantCount = taskApps.size,
+                                acceptedCount = taskApps.count { it.status == TarapurConstants.APP_STATUS_ACCEPTED },
+                                onEdit = { editingTask = task },
+                                onManageHelpers = onOpenMyPostedTasksTab,
                                 onMarkCompleted = { onMarkTaskCompleted(task.id) },
                                 onDelete = { onDeleteTask(task.id) }
                             )
@@ -713,6 +746,10 @@ private fun ProfileForumPostItem(
 @Composable
 private fun ProfileTaskItem(
     task: HelpTask,
+    applicantCount: Int,
+    acceptedCount: Int,
+    onEdit: () -> Unit,
+    onManageHelpers: () -> Unit,
     onMarkCompleted: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -759,12 +796,83 @@ private fun ProfileTaskItem(
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.inkSecondary
             )
+
+            if (applicantCount > 0) {
+                Surface(
+                    color = if (acceptedCount > 0) colors.limeTintBg else colors.cardSurface,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(
+                            1.dp,
+                            if (acceptedCount > 0) colors.limeTintBorder else colors.cardBorder,
+                            RoundedCornerShape(10.dp)
+                        )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(
+                                imageVector = Icons.Filled.LocationOn,
+                                contentDescription = "Helpers status",
+                                tint = colors.headingAccent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = if (acceptedCount > 0) {
+                                    "$acceptedCount Helper Accepted • Live Map Ready"
+                                } else {
+                                    "$applicantCount Helper(s) Applied — Accept in MyTasks"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (acceptedCount > 0) colors.limeTintFg else colors.inkPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        TextButton(
+                            onClick = onManageHelpers,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Text(
+                                text = if (acceptedCount > 0) "Track" else "Manage",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.headingAccent,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (task.status != TarapurConstants.TASK_STATUS_COMPLETED) {
+                    OutlinedButton(
+                        onClick = onEdit,
+                        border = BorderStroke(1.dp, colors.limeTintBorder),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("profile_edit_task_${task.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Edit,
+                            contentDescription = "Edit task",
+                            tint = colors.headingAccent,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Edit", style = MaterialTheme.typography.labelSmall, color = colors.headingAccent, fontWeight = FontWeight.Bold)
+                    }
                     Button(
                         onClick = onMarkCompleted,
                         colors = ButtonDefaults.buttonColors(containerColor = colors.primaryActionBg, contentColor = colors.primaryActionFg),
@@ -772,7 +880,7 @@ private fun ProfileTaskItem(
                         contentPadding = PaddingValues(horizontal = 12.dp),
                         modifier = Modifier.height(48.dp)
                     ) {
-                        Text("Mark Complete", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        Text("Complete", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                     }
                 }
                 Spacer(Modifier.weight(1f))

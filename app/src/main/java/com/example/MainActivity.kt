@@ -347,6 +347,8 @@ private fun TarapurMainShell(
     val myApplicationsState by viewModel.myApplicationsState.collectAsStateWithLifecycle()
     val incomingTaskApplicationsState by viewModel.incomingTaskApplicationsState.collectAsStateWithLifecycle()
     val myComplaintsState by viewModel.myComplaintsState.collectAsStateWithLifecycle()
+    val sevaScoreSummary by viewModel.sevaScoreSummary.collectAsStateWithLifecycle()
+    val activeTrackingAppId by viewModel.activeTrackingAppId.collectAsStateWithLifecycle()
     val aiShikayatState by viewModel.aiShikayatState.collectAsStateWithLifecycle()
     val aiAssistantState by viewModel.aiAssistantState.collectAsStateWithLifecycle()
     val frequentCachedQueries by viewModel.frequentCachedQueries.collectAsStateWithLifecycle()
@@ -936,6 +938,26 @@ private fun TarapurMainShell(
                             incomingApplicationsState = incomingTaskApplicationsState,
                             complaintsState = myComplaintsState,
                             isSubmitting = isSubmitting,
+                            activeTrackingAppId = activeTrackingAppId,
+                            onAcceptHelperApplication = viewModel::acceptHelperApplication,
+                            onStartLiveTracking = { app, isCreator ->
+                                viewModel.startLiveLocationTracking(context, app, isCreator)
+                            },
+                            onStopLiveTracking = { viewModel.stopLiveLocationTracking(showFeedback = true) },
+                            onLocationPermissionDenied = {
+                                viewModel.showMessage("Location permission denied — Live tracking ke liye GPS permission allow karein.")
+                            },
+                            onEditTask = { task, title, desc, budget, endDate, area, onDone ->
+                                viewModel.updateTaskDetails(
+                                    task = task,
+                                    title = title,
+                                    description = desc,
+                                    budgetInr = budget,
+                                    endDate = endDate,
+                                    area = area,
+                                    onSuccess = onDone
+                                )
+                            },
                             onMarkTaskCompleted = viewModel::markTaskCompleted,
                             onDeleteTask = viewModel::deleteTask,
                             onMarkApplicationCompleted = viewModel::markApplicationCompleted,
@@ -974,14 +996,28 @@ private fun TarapurMainShell(
                             authEmail = authEmail,
                             tasksPostedCount = tasksPostedCount,
                             tasksHelpedCount = tasksHelpedCount,
+                            sevaScoreSummary = sevaScoreSummary,
                             myPostedForumPostsState = myPostedForumPostsState,
                             myPostedTasksState = myPostedTasksState,
+                            incomingApplications = (incomingTaskApplicationsState as? UiState.Success)?.data.orEmpty(),
                             forumRepliesByPostId = forumRepliesByPostId,
                             activeChatConversationsState = activeChatConversationsState,
                             isSubmitting = isSubmitting,
+                            onToggleFavoritePortal = viewModel::toggleFavoritePortal,
                             onSavePersonalInfo = viewModel::updateBasicPersonalInfo,
                             onUpdateForumPostStatus = viewModel::updateForumPostStatus,
                             onDeleteForumPost = viewModel::deleteForumPost,
+                            onEditTask = { task, title, desc, budget, endDate, area, onDone ->
+                                viewModel.updateTaskDetails(
+                                    task = task,
+                                    title = title,
+                                    description = desc,
+                                    budgetInr = budget,
+                                    endDate = endDate,
+                                    area = area,
+                                    onSuccess = onDone
+                                )
+                            },
                             onMarkTaskCompleted = viewModel::markTaskCompleted,
                             onDeleteTask = viewModel::deleteTask,
                             onOpenPrivateChat = viewModel::openForumPrivateChat,
@@ -998,6 +1034,10 @@ private fun TarapurMainShell(
                                     wizardInitialCategory = TarapurConstants.CATEGORY_QUICK_HELP
                                     showCreateWizard = true
                                 }
+                            },
+                            onOpenMyPostedTasksTab = {
+                                viewModel.selectMyTasksSubTab(1)
+                                viewModel.selectTab(MainTab.MY_TASKS)
                             },
                             themeMode = themeMode,
                             isDarkMode = isDarkMode,
@@ -1077,6 +1117,7 @@ private fun TarapurMainShell(
                             },
                             onSelectPreferredArea = viewModel::updatePreferredArea,
                             onSignOutClick = {
+                                viewModel.stopLiveLocationTracking(showFeedback = false)
                                 signOut(
                                     credentialManager = credentialManager,
                                     scope = scope

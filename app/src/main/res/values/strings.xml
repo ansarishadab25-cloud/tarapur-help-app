@@ -53,4 +53,10 @@
     <string name="sarkari_updates_search_hint">तारापुर न्यूज़ या योजना खोजें (जैसे: PM Awas, Udyami, Munger DM)...</string>
     <string name="sarkari_updates_home_shortcut_title">Sarkari Updates • Tarapur Region</string>
     <string name="sarkari_updates_home_shortcut_subtitle">Live Govt News &amp; Yojana • .gov.in &amp; .nic.in Only</string>
+    <string name="profile_seva_score_title">Seva Score (सेवा स्कोर)</string>
+    <string name="profile_favorite_portals_title">Favorite Govt Portals (पसंदीदा पोर्टल)</string>
+    <string name="action_accept_helper">Accept Helper (स्वीकार करें)</string>
+    <string name="action_start_live_location">Start Live Location (लाइव लोकेशन चालू करें)</string>
+    <string name="action_stop_live_location">Stop Tracking (लाइव लोकेशन बंद करें)</string>
+    <string name="action_google_maps_directions">Google Maps me Rasta Dekhein</string>
 </resources>

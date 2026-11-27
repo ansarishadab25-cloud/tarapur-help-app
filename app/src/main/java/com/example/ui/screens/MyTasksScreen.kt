@@ -40,8 +40,10 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Handshake
+import androidx.compose.material.icons.filled.HowToReg
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -84,6 +86,8 @@ import com.example.data.HelpTask
 import com.example.data.HelperApplication
 import com.example.data.TarapurConstants
 import com.example.ui.UiState
+import com.example.ui.components.EditPostedTaskDialog
+import com.example.ui.components.LiveTaskTrackingCard
 import com.example.ui.components.WardDropdownField
 import com.example.ui.theme.BrightLimeGreen
 import com.example.ui.theme.DeepForestGreen
@@ -106,6 +110,12 @@ fun MyTasksScreen(
     incomingApplicationsState: UiState<List<HelperApplication>>,
     complaintsState: UiState<List<CivicComplaint>>,
     isSubmitting: Boolean,
+    activeTrackingAppId: String? = null,
+    onAcceptHelperApplication: (String) -> Unit = {},
+    onStartLiveTracking: (HelperApplication, Boolean) -> Unit = { _, _ -> },
+    onStopLiveTracking: () -> Unit = {},
+    onLocationPermissionDenied: () -> Unit = {},
+    onEditTask: (HelpTask, String, String, Int, String, String, () -> Unit) -> Unit = { _, _, _, _, _, _, _ -> },
     onMarkTaskCompleted: (String) -> Unit,
     onDeleteTask: (String) -> Unit,
     onMarkApplicationCompleted: (String) -> Unit,
@@ -118,9 +128,28 @@ fun MyTasksScreen(
     val context = LocalContext.current
     val colors = LocalTarapurColors.current
     var showComplaintModal by remember { mutableStateOf(false) }
+    var editingTask by remember { mutableStateOf<HelpTask?>(null) }
 
-    BackHandler(enabled = showComplaintModal) {
-        showComplaintModal = false
+    BackHandler(enabled = showComplaintModal || editingTask != null) {
+        if (editingTask != null) {
+            editingTask = null
+        } else {
+            showComplaintModal = false
+        }
+    }
+
+    val taskToEdit = editingTask
+    if (taskToEdit != null) {
+        EditPostedTaskDialog(
+            task = taskToEdit,
+            isSubmitting = isSubmitting,
+            onDismiss = { editingTask = null },
+            onSave = { title, desc, budget, endDate, area ->
+                onEditTask(taskToEdit, title, desc, budget, endDate, area) {
+                    editingTask = null
+                }
+            }
+        )
     }
 
     if (showComplaintModal) {
@@ -285,6 +314,10 @@ fun MyTasksScreen(
                                     items(applicationsState.data, key = { it.id }) { app ->
                                         HelperApplicationCard(
                                             application = app,
+                                            isTrackingThisApp = activeTrackingAppId == app.id,
+                                            onStartLiveTracking = { onStartLiveTracking(app, false) },
+                                            onStopLiveTracking = onStopLiveTracking,
+                                            onLocationPermissionDenied = onLocationPermissionDenied,
                                             onWhatsAppClick = {
                                                 WhatsAppHelper.openWhatsAppChat(
                                                     context = context,
@@ -325,6 +358,14 @@ fun MyTasksScreen(
                                         PostedTaskCard(
                                             task = task,
                                             applicants = taskApplicants,
+                                            activeTrackingAppId = activeTrackingAppId,
+                                            isSubmitting = isSubmitting,
+                                            onAcceptHelperApplication = onAcceptHelperApplication,
+                                            onMarkApplicationCompleted = onMarkApplicationCompleted,
+                                            onStartLiveTracking = { app -> onStartLiveTracking(app, true) },
+                                            onStopLiveTracking = onStopLiveTracking,
+                                            onLocationPermissionDenied = onLocationPermissionDenied,
+                                            onEditClick = { editingTask = task },
                                             onMarkCompleted = { onMarkTaskCompleted(task.id) },
                                             onDelete = { onDeleteTask(task.id) }
                                         )
@@ -419,18 +460,27 @@ fun MyTasksScreen(
 @Composable
 private fun HelperApplicationCard(
     application: HelperApplication,
+    isTrackingThisApp: Boolean,
+    onStartLiveTracking: () -> Unit,
+    onStopLiveTracking: () -> Unit,
+    onLocationPermissionDenied: () -> Unit,
     onWhatsAppClick: () -> Unit,
     onMarkCompleted: () -> Unit,
     onWithdraw: () -> Unit
 ) {
     val colors = LocalTarapurColors.current
-    val isCompleted = application.status == "COMPLETED"
+    val isCompleted = application.status == TarapurConstants.APP_STATUS_COMPLETED
+    val isAccepted = application.status == TarapurConstants.APP_STATUS_ACCEPTED
     Surface(
         color = colors.cardSurface,
         shape = RoundedCornerShape(20.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, colors.cardBorder, RoundedCornerShape(20.dp))
+            .border(
+                width = if (isAccepted) 1.5.dp else 1.dp,
+                color = if (isAccepted) colors.limeTintBorder else colors.cardBorder,
+                shape = RoundedCornerShape(20.dp)
+            )
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -439,11 +489,15 @@ private fun HelperApplicationCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 StatusBadge(
-                    text = if (isCompleted) "Completed" else "Applied",
-                    isSuccess = isCompleted
+                    text = when {
+                        isCompleted -> "Completed"
+                        isAccepted -> "Accepted • Live Tracking Active"
+                        else -> "Applied • Waiting for Approval"
+                    },
+                    isSuccess = isCompleted || isAccepted
                 )
                 Text(
-                    text = "₹${application.budgetInr}",
+                    text = if (application.budgetInr == 0L) "₹0 Free" else "₹${application.budgetInr}",
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.headingAccent,
                     fontWeight = FontWeight.ExtraBold
@@ -468,17 +522,32 @@ private fun HelperApplicationCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkTertiary
             )
+
+            // Privacy-Safe Live Location Tracking Card ONLY when ACCEPTED
+            if (isAccepted) {
+                Spacer(Modifier.height(12.dp))
+                LiveTaskTrackingCard(
+                    application = application,
+                    isViewerCreator = false,
+                    isTrackingThisApp = isTrackingThisApp,
+                    onStartTracking = onStartLiveTracking,
+                    onStopTracking = onStopLiveTracking,
+                    onPermissionDenied = onLocationPermissionDenied
+                )
+            }
+
             Spacer(Modifier.height(12.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedButton(
                     onClick = onWhatsAppClick,
                     border = BorderStroke(1.dp, colors.whatsappFg.copy(alpha = 0.5f)),
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.height(44.dp)
+                    modifier = Modifier.height(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Chat,
@@ -500,7 +569,7 @@ private fun HelperApplicationCard(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
+                            .height(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Filled.CheckCircle,
@@ -530,6 +599,14 @@ private fun HelperApplicationCard(
 private fun PostedTaskCard(
     task: HelpTask,
     applicants: List<HelperApplication>,
+    activeTrackingAppId: String?,
+    isSubmitting: Boolean,
+    onAcceptHelperApplication: (String) -> Unit,
+    onMarkApplicationCompleted: (String) -> Unit,
+    onStartLiveTracking: (HelperApplication) -> Unit,
+    onStopLiveTracking: () -> Unit,
+    onLocationPermissionDenied: () -> Unit,
+    onEditClick: () -> Unit,
     onMarkCompleted: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -725,11 +802,97 @@ private fun PostedTaskCard(
                                         )
                                     }
                                     Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = "\"${app.helperMessage}\" • Offered: ${if (app.budgetInr == 0L) "₹0 Free" else "₹${app.budgetInr}"}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.inkPrimary
-                                    )
+                                    val isAppAccepted = app.status == TarapurConstants.APP_STATUS_ACCEPTED
+                                    val isAppCompleted = app.status == TarapurConstants.APP_STATUS_COMPLETED
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "\"${app.helperMessage}\" • Offered: ${if (app.budgetInr == 0L) "₹0 Free" else "₹${app.budgetInr}"}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.inkPrimary,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        StatusBadge(
+                                            text = when {
+                                                isAppCompleted -> "Done"
+                                                isAppAccepted -> "Accepted"
+                                                else -> "Applied"
+                                            },
+                                            isSuccess = isAppAccepted || isAppCompleted
+                                        )
+                                    }
+
+                                    // Accept Helper CTA for APPLIED incoming requests
+                                    if (!isCompleted && app.status == TarapurConstants.APP_STATUS_APPLIED) {
+                                        Spacer(Modifier.height(10.dp))
+                                        Button(
+                                            onClick = { onAcceptHelperApplication(app.id) },
+                                            enabled = !isSubmitting,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = colors.primaryActionBg,
+                                                contentColor = colors.primaryActionFg
+                                            ),
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(48.dp)
+                                                .testTag("accept_helper_btn_${app.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.HowToReg,
+                                                contentDescription = "Accept helper",
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = "Accept Helper (स्वीकार करें)",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.ExtraBold
+                                            )
+                                        }
+                                    }
+
+                                    // Privacy-Safe Live Tracking Card ONLY for ACCEPTED helper
+                                    if (isAppAccepted) {
+                                        Spacer(Modifier.height(10.dp))
+                                        LiveTaskTrackingCard(
+                                            application = app,
+                                            isViewerCreator = true,
+                                            isTrackingThisApp = activeTrackingAppId == app.id,
+                                            onStartTracking = { onStartLiveTracking(app) },
+                                            onStopTracking = onStopLiveTracking,
+                                            onPermissionDenied = onLocationPermissionDenied
+                                        )
+                                        Spacer(Modifier.height(8.dp))
+                                        OutlinedButton(
+                                            onClick = { onMarkApplicationCompleted(app.id) },
+                                            border = BorderStroke(1.dp, colors.limeTintBorder),
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(48.dp)
+                                                .testTag("complete_helper_app_${app.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.CheckCircle,
+                                                contentDescription = "Mark helper work completed",
+                                                tint = colors.headingAccent,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = "Mark Help Completed & Stop GPS",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = colors.headingAccent,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+
                                     Spacer(Modifier.height(8.dp))
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -742,7 +905,7 @@ private fun PostedTaskCard(
                                             contentPadding = PaddingValues(horizontal = 10.dp),
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(40.dp)
+                                                .height(44.dp)
                                         ) {
                                             Icon(Icons.Filled.Call, contentDescription = "Call Helper", tint = colors.headingAccent, modifier = Modifier.size(15.dp))
                                             Spacer(Modifier.width(5.dp))
@@ -762,7 +925,7 @@ private fun PostedTaskCard(
                                             contentPadding = PaddingValues(horizontal = 10.dp),
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(40.dp)
+                                                .height(44.dp)
                                         ) {
                                             Icon(Icons.Filled.Chat, contentDescription = "WhatsApp Helper", tint = colors.whatsappFg, modifier = Modifier.size(15.dp))
                                             Spacer(Modifier.width(5.dp))
@@ -782,6 +945,26 @@ private fun PostedTaskCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (!isCompleted) {
+                    OutlinedButton(
+                        onClick = onEditClick,
+                        border = BorderStroke(1.dp, colors.limeTintBorder),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("edit_posted_task_${task.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Edit,
+                            contentDescription = "Edit task",
+                            tint = colors.headingAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Edit", color = colors.headingAccent, fontWeight = FontWeight.Bold)
+                    }
+                }
                 if (!isCompleted && !isPending) {
                     Button(
                         onClick = onMarkCompleted,
@@ -792,7 +975,7 @@ private fun PostedTaskCard(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
+                            .height(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Filled.CheckCircle,

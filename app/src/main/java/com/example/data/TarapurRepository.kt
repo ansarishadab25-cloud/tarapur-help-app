@@ -145,6 +145,56 @@ class TarapurRepository(
         }
     }
 
+    suspend fun updateFavoritePortals(
+        userId: String,
+        portalIds: List<String>,
+        fallbackDisplayName: String = "Tarapur Resident",
+        fallbackEmail: String = ""
+    ): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Refusing cross-user favorite portals write." }
+            val cleanIds = portalIds
+                .map { it.trim() }
+                .filter { it.isNotBlank() && FavoritePortalCatalog.findById(it) != null }
+                .distinct()
+                .take(30)
+
+            val docRef = db.collection("users").document(uid)
+            val snap = docRef.get().await()
+            if (snap.exists()) {
+                docRef.update(
+                    mapOf(
+                        "favoritePortalIds" to cleanIds,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "displayName" to fallbackDisplayName.trim().ifBlank { "Tarapur Resident" }.take(80),
+                        "email" to fallbackEmail.trim().take(120),
+                        "preferredArea" to TarapurConstants.AREAS.first(),
+                        "whatsappNumber" to "",
+                        "kycStatus" to "UNVERIFIED",
+                        "blocked" to false,
+                        "favoritePortalIds" to cleanIds,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun recordVerificationFlowProgress(
         userId: String,
         digiLockerStatus: String? = null,
@@ -510,6 +560,50 @@ class TarapurRepository(
         }
     }
 
+    suspend fun updateTaskDetails(
+        taskId: String,
+        title: String,
+        description: String,
+        budgetInr: Int,
+        endDate: String,
+        area: String,
+        isBloodTask: Boolean
+    ): Result<Unit> {
+        val docPath = "tasks/$taskId"
+        return try {
+            requireUserId()
+            require(taskId.isNotBlank()) { "Task ID is required." }
+            val cleanTitle = title.trim()
+            val cleanDesc = description.trim()
+            val cleanEndDate = endDate.trim()
+            val finalBudget = if (isBloodTask) 0L else budgetInr.toLong()
+            require(cleanTitle.length in 3..100) { "Task title must be between 3 and 100 characters." }
+            require(cleanDesc.length in 5..500) { "Description must be between 5 and 500 characters." }
+            if (!isBloodTask) {
+                require(finalBudget in 50L..100000L) { "Budget must be between ₹50 and ₹1,00,000." }
+            }
+            require(cleanEndDate.length in 4..30) { "Please enter a valid completion time/date." }
+            require(area in TarapurConstants.AREAS) { "Please select a valid Tarapur area." }
+
+            db.collection("tasks").document(taskId).update(
+                mapOf(
+                    "title" to cleanTitle,
+                    "description" to cleanDesc,
+                    "budgetInr" to finalBudget,
+                    "endDate" to cleanEndDate,
+                    "area" to area,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
     suspend fun deleteTask(taskId: String): Result<Unit> {
         val docPath = "tasks/$taskId"
         return try {
@@ -646,6 +740,62 @@ class TarapurRepository(
         }
     }
 
+    suspend fun acceptHelperApplication(applicationId: String): Result<Unit> {
+        val docPath = "helper_applications/$applicationId"
+        return try {
+            requireUserId()
+            require(applicationId.isNotBlank()) { "Application ID required." }
+            db.collection("helper_applications").document(applicationId).update(
+                mapOf(
+                    "status" to TarapurConstants.APP_STATUS_ACCEPTED,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateApplicationLiveLocation(
+        applicationId: String,
+        isCreator: Boolean,
+        lat: Double,
+        lng: Double
+    ): Result<Unit> {
+        val docPath = "helper_applications/$applicationId"
+        return try {
+            requireUserId()
+            require(applicationId.isNotBlank()) { "Application ID required." }
+            require(lat in -90.0..90.0 && lng in -180.0..180.0) { "Invalid GPS coordinates." }
+            val payload = if (isCreator) {
+                mapOf(
+                    "creatorLat" to lat,
+                    "creatorLng" to lng,
+                    "locationUpdatedAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            } else {
+                mapOf(
+                    "helperLat" to lat,
+                    "helperLng" to lng,
+                    "locationUpdatedAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            }
+            db.collection("helper_applications").document(applicationId).update(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
     suspend fun markApplicationCompleted(applicationId: String): Result<Unit> {
         val docPath = "helper_applications/$applicationId"
         return try {
@@ -653,7 +803,7 @@ class TarapurRepository(
             require(applicationId.isNotBlank()) { "Application ID required." }
             db.collection("helper_applications").document(applicationId).update(
                 mapOf(
-                    "status" to "COMPLETED",
+                    "status" to TarapurConstants.APP_STATUS_COMPLETED,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
