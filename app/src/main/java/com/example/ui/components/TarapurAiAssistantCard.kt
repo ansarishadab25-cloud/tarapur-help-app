@@ -80,7 +80,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -146,7 +145,6 @@ fun TarapurAiAssistantCard(
     isOnline: Boolean = true,
     frequentCachedQueries: List<String> = emptyList(),
     recentSearches: List<AiQueryCacheEntity> = emptyList(),
-    voiceTriggerCounter: Int,
     onAskAssistant: (String) -> Unit,
     onRefreshAssistant: (String) -> Unit = onAskAssistant,
     onResetAssistant: () -> Unit,
@@ -164,8 +162,6 @@ fun TarapurAiAssistantCard(
     val colors = LocalTarapurColors.current
     val speechState by speechViewModel.uiState.collectAsStateWithLifecycle()
     val latestOnAskAssistant by rememberUpdatedState(onAskAssistant)
-
-    var lastHandledTrigger by remember { mutableIntStateOf(voiceTriggerCounter) }
 
     // 1. Collect finalized spoken commands from SpeechRecognitionViewModel and inject into AI chatbot search
     LaunchedEffect(speechViewModel) {
@@ -224,13 +220,6 @@ fun TarapurAiAssistantCard(
         } else {
             runCatching { micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }
                 .onFailure { speechViewModel.requestSystemVoiceDialogFallback() }
-        }
-    }
-
-    LaunchedEffect(voiceTriggerCounter) {
-        if (voiceTriggerCounter > lastHandledTrigger) {
-            lastHandledTrigger = voiceTriggerCounter
-            startOrToggleVoice()
         }
     }
 

@@ -47,7 +47,6 @@ import com.example.data.ForumConstants
 import com.example.data.HelpTask
 import com.example.data.LiveOfficialUpdatesCacheStore
 import com.example.data.TarapurConstants
-import com.example.data.TarapurMapCategory
 import com.example.data.TarapurRepository
 import com.example.data.TarapurSarkariUpdatesCacheStore
 import com.example.data.ThemePreferences
@@ -63,7 +62,6 @@ import com.example.ui.TarapurViewModel
 import com.example.ui.UiState
 import com.example.ui.VoiceLanguageOption
 import com.example.ui.components.ApplyHelperModal
-import com.example.ui.components.BiharQrScannerSheet
 import com.example.ui.components.CreateTaskWizardSheet
 import com.example.ui.components.GeminiLiveVoiceSheet
 import com.example.ui.components.KycVerificationModal
@@ -71,7 +69,6 @@ import com.example.ui.components.LoginRegisterModal
 import com.example.ui.components.SupportTarapurModal
 import com.example.ui.components.TarapurBottomNavBar
 import com.example.ui.components.TarapurNavigationRail
-import com.example.ui.components.TarapurServicesMapScreen
 import com.example.ui.components.TarapurSosSheet
 import com.example.ui.screens.AdminDashboardScreen
 import com.example.ui.screens.AiVoiceSettingsScreen
@@ -328,7 +325,6 @@ private fun TarapurMainShell(
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedAreaFilter by viewModel.selectedAreaFilter.collectAsStateWithLifecycle()
     val selectedCategoryFilter by viewModel.selectedCategoryFilter.collectAsStateWithLifecycle()
-    val selectedHomeServiceCategory by viewModel.selectedHomeServiceCategory.collectAsStateWithLifecycle()
     val isRefreshingHome by viewModel.isRefreshingHome.collectAsStateWithLifecycle()
     val isRefreshingSarkari by viewModel.isRefreshingSarkari.collectAsStateWithLifecycle()
     val isRefreshingForum by viewModel.isRefreshingForum.collectAsStateWithLifecycle()
@@ -346,6 +342,8 @@ private fun TarapurMainShell(
     val activeChatMessagesState by viewModel.activeChatMessagesState.collectAsStateWithLifecycle()
     val isSendingChatMessage by viewModel.isSendingChatMessage.collectAsStateWithLifecycle()
     val myPostedTasksState by viewModel.myPostedTasksState.collectAsStateWithLifecycle()
+    val myPostedForumPostsState by viewModel.myPostedForumPostsState.collectAsStateWithLifecycle()
+    val activeChatConversationsState by viewModel.activeChatConversationsState.collectAsStateWithLifecycle()
     val myApplicationsState by viewModel.myApplicationsState.collectAsStateWithLifecycle()
     val incomingTaskApplicationsState by viewModel.incomingTaskApplicationsState.collectAsStateWithLifecycle()
     val myComplaintsState by viewModel.myComplaintsState.collectAsStateWithLifecycle()
@@ -379,8 +377,6 @@ private fun TarapurMainShell(
     var showKycModal by remember { mutableStateOf(false) }
     var showSupportModal by remember { mutableStateOf(false) }
     var showSosSheet by remember { mutableStateOf(false) }
-    var showQrScannerSheet by remember { mutableStateOf(false) }
-    var activeMapCategory by remember { mutableStateOf<TarapurMapCategory?>(null) }
     var showLiveVoiceSheet by remember { mutableStateOf(false) }
 
     // Auth / Admin Login modal & Access Denied dialog state
@@ -446,7 +442,7 @@ private fun TarapurMainShell(
     // Handle system Back cleanly across open modals, sub-pages, and main tab history
     val hasActiveModal = showAdminDeniedDialog || showLoginModal || showCreateWizard ||
         applyingTask != null || showKycModal || showSupportModal || showSosSheet ||
-        showQrScannerSheet || activeMapCategory != null || showLiveVoiceSheet || activeChatReply != null
+        showLiveVoiceSheet || activeChatReply != null
     BackHandler(enabled = hasActiveModal || canNavigateBack) {
         when {
             activeChatReply != null -> viewModel.closeForumPrivateChat()
@@ -457,9 +453,7 @@ private fun TarapurMainShell(
                 onClearPendingResumeAction()
             }
             showLiveVoiceSheet -> showLiveVoiceSheet = false
-            activeMapCategory != null -> activeMapCategory = null
             showSosSheet -> showSosSheet = false
-            showQrScannerSheet -> showQrScannerSheet = false
             showCreateWizard -> showCreateWizard = false
             applyingTask != null -> applyingTask = null
             showKycModal -> showKycModal = false
@@ -637,20 +631,6 @@ private fun TarapurMainShell(
         )
     }
 
-    if (showQrScannerSheet) {
-        BiharQrScannerSheet(
-            onDismiss = { showQrScannerSheet = false },
-            onAskAiWithScannedContent = { scannedText ->
-                showQrScannerSheet = false
-                val query = "Is scanned document/link ke baare me jankari dein: $scannedText".take(360)
-                viewModel.openSarkariSection(0)
-                speechRecognitionViewModel.updateQueryText(query)
-                viewModel.askTarapurAiAssistant(query, forceRefresh = false)
-            },
-            onShowMessage = viewModel::showMessage
-        )
-    }
-
     if (showLiveVoiceSheet) {
         GeminiLiveVoiceSheet(
             speechViewModel = speechRecognitionViewModel,
@@ -662,6 +642,18 @@ private fun TarapurMainShell(
                 ?: TarapurConstants.AREAS.first(),
             onDismiss = { showLiveVoiceSheet = false },
             onShowMessage = viewModel::showMessage
+        )
+    }
+
+    val currentChatReply = activeChatReply
+    if (currentChatReply != null && !isGuest && !currentUserId.isNullOrBlank()) {
+        com.example.ui.components.ForumPrivateChatSheet(
+            reply = currentChatReply,
+            currentUserId = currentUserId,
+            messagesState = activeChatMessagesState,
+            isSending = isSendingChatMessage,
+            onDismiss = viewModel::closeForumPrivateChat,
+            onSendMessage = { text -> viewModel.sendForumChatMessage(currentChatReply, text) }
         )
     }
 
@@ -719,17 +711,12 @@ private fun TarapurMainShell(
                             searchQuery = searchQuery,
                             selectedAreaFilter = selectedAreaFilter,
                             selectedCategoryFilter = selectedCategoryFilter,
-                            selectedServiceCategory = selectedHomeServiceCategory,
                             onSearchQueryChange = viewModel::updateSearchQuery,
                             onAreaFilterChange = viewModel::updateAreaFilter,
                             onCategoryFilterChange = viewModel::updateCategoryFilter,
-                            onSelectServiceCategory = viewModel::selectHomeServiceCategory,
                             isRefreshing = isRefreshingHome,
                             onRefresh = { viewModel.refreshHomeFeed(offlineGuideState.isOnline) },
                             onOpenSosSheet = { showSosSheet = true },
-                            onOpenQrScanner = { showQrScannerSheet = true },
-                            onOpenTarapurMap = { category -> activeMapCategory = category },
-                            onOpenLiveVoiceChat = { showLiveVoiceSheet = true },
                             autoLiveUpdatesState = autoLiveUpdatesState,
                             onOpenSarkariSection = viewModel::openSarkariSection,
                             onOpenCreateTask = { category ->
@@ -782,9 +769,6 @@ private fun TarapurMainShell(
                             forumPostsState = forumPostsState,
                             repliesByPostId = forumRepliesByPostId,
                             availableVolunteers = availableForumVolunteers,
-                            activeChatReply = activeChatReply,
-                            activeChatMessagesState = activeChatMessagesState,
-                            isSendingChatMessage = isSendingChatMessage,
                             searchQuery = forumSearchQuery,
                             selectedCategory = forumCategoryFilter,
                             selectedScope = forumScopeFilter,
@@ -818,10 +802,6 @@ private fun TarapurMainShell(
                             },
                             onDeleteReply = viewModel::deleteForumReply,
                             onOpenPrivateChat = viewModel::openForumPrivateChat,
-                            onClosePrivateChat = viewModel::closeForumPrivateChat,
-                            onSendChatMessage = { reply, text ->
-                                viewModel.sendForumChatMessage(reply, text)
-                            },
                             bottomContentPadding = contentBottomPadding
                         )
 
@@ -836,8 +816,6 @@ private fun TarapurMainShell(
                                     onRefreshOfflineGuide = offlineGuideViewModel::refreshOfflineCopy
                                 )
                             },
-                            onOpenQrScanner = { showQrScannerSheet = true },
-                            onOpenTarapurMap = { category -> activeMapCategory = category },
                             onOpenLiveVoiceChat = { showLiveVoiceSheet = true },
                             autoLiveUpdatesState = autoLiveUpdatesState,
                             onAutoLoadLiveUpdates = {
@@ -991,10 +969,36 @@ private fun TarapurMainShell(
                             isGuest = isGuest,
                             onNavigateBack = { viewModel.navigateBack() },
                             profile = userProfile,
+                            profileState = userProfileState,
                             authDisplayName = authDisplayName,
                             authEmail = authEmail,
                             tasksPostedCount = tasksPostedCount,
                             tasksHelpedCount = tasksHelpedCount,
+                            myPostedForumPostsState = myPostedForumPostsState,
+                            myPostedTasksState = myPostedTasksState,
+                            forumRepliesByPostId = forumRepliesByPostId,
+                            activeChatConversationsState = activeChatConversationsState,
+                            isSubmitting = isSubmitting,
+                            onSavePersonalInfo = viewModel::updateBasicPersonalInfo,
+                            onUpdateForumPostStatus = viewModel::updateForumPostStatus,
+                            onDeleteForumPost = viewModel::deleteForumPost,
+                            onMarkTaskCompleted = viewModel::markTaskCompleted,
+                            onDeleteTask = viewModel::deleteTask,
+                            onOpenPrivateChat = viewModel::openForumPrivateChat,
+                            onOpenForumTab = { viewModel.selectTab(MainTab.FORUM) },
+                            onOpenCreateTask = {
+                                if (isGuest) {
+                                    openLoginFor(
+                                        action = PendingAuthAction.CreateTask(TarapurConstants.CATEGORY_QUICK_HELP),
+                                        subtitle = "Naya Task post karne ke liye Login ya Naya Account banayein"
+                                    )
+                                } else if (userProfile?.blocked == true) {
+                                    viewModel.showMessage("Aapka account Admin dwara block kiya gaya hai.")
+                                } else {
+                                    wizardInitialCategory = TarapurConstants.CATEGORY_QUICK_HELP
+                                    showCreateWizard = true
+                                }
+                            },
                             themeMode = themeMode,
                             isDarkMode = isDarkMode,
                             useDynamicColor = useDynamicColor,
@@ -1083,15 +1087,6 @@ private fun TarapurMainShell(
                     }
                 }
             }
-        }
-
-        val mapCategory = activeMapCategory
-        if (mapCategory != null) {
-            TarapurServicesMapScreen(
-                isOnline = offlineGuideState.isOnline,
-                initialCategory = mapCategory,
-                onNavigateBack = { activeMapCategory = null }
-            )
         }
     }
 }

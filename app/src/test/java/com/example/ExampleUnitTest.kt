@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.auth.isValidGoogleWebClientId
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -12,5 +13,16 @@ class ExampleUnitTest {
   @Test
   fun addition_isCorrect() {
     assertEquals(4, 2 + 2)
+  }
+
+  @Test
+  fun googleWebClientIdValidation_acceptsRealIdAndRejectsPlaceholders() {
+    assertTrue(
+      isValidGoogleWebClientId("27117844632-7uj97qgbsaajbsp564i5j9uvj8rhi7fr.apps.googleusercontent.com")
+    )
+    assertFalse(isValidGoogleWebClientId(null))
+    assertFalse(isValidGoogleWebClientId(""))
+    assertFalse(isValidGoogleWebClientId("123456789012-placeholder.apps.googleusercontent.com"))
+    assertFalse(isValidGoogleWebClientId("default_web_client_id"))
   }
 }

@@ -193,7 +193,7 @@ class GeminiLiveVoiceClient(
                             JSONObject().put(
                                 "text",
                                 "You are AI तारापुर सहायक for Tarapur, Munger, Bihar (PIN 813221). " +
-                                    "Always speak clearly in warm, simple Hindi (हिन्दी). Keep answers concise (2-3 short sentences) " +
+                                    "Always speak clearly in warm, simple Hindi (हिन्दी - Devanagari script only, hi-IN, never Urdu). Keep answers concise (2-3 short sentences) " +
                                     "with verified Tarapur helplines (Police 112, Ambulance 102, Health 104, Bijli 1912, Ration 1967, " +
                                     "SDO 9473191395, BDO 9031071641, CO 9031671394, Nagar Panchayat 9401674074)."
                             )

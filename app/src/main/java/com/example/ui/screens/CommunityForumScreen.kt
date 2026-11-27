@@ -65,7 +65,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.data.ForumChatMessage
 import com.example.data.ForumConstants
 import com.example.data.ForumPost
 import com.example.data.ForumReply
@@ -78,7 +77,6 @@ import com.example.ui.components.CreateForumPostSheet
 import com.example.ui.components.ForumCategoryTag
 import com.example.ui.components.ForumMinimalProfileCard
 import com.example.ui.components.ForumPostStatusBadge
-import com.example.ui.components.ForumPrivateChatSheet
 import com.example.ui.components.PrivateRepliesThreadSheet
 import com.example.ui.components.PrivateVolunteerReplySheet
 import com.example.ui.components.rememberForumCategoryStyle
@@ -101,9 +99,6 @@ fun CommunityForumScreen(
     forumPostsState: UiState<List<ForumPost>>,
     repliesByPostId: Map<String, List<ForumReply>>,
     availableVolunteers: List<ForumVolunteer>,
-    activeChatReply: ForumReply?,
-    activeChatMessagesState: UiState<List<ForumChatMessage>>,
-    isSendingChatMessage: Boolean,
     searchQuery: String,
     selectedCategory: String,
     selectedScope: ForumScopeFilter,
@@ -123,8 +118,6 @@ fun CommunityForumScreen(
     onRespondToPrivateReply: (replyId: String, authorResponse: String, newStatus: String) -> Unit,
     onDeleteReply: (replyId: String) -> Unit,
     onOpenPrivateChat: (ForumReply) -> Unit,
-    onClosePrivateChat: () -> Unit,
-    onSendChatMessage: (reply: ForumReply, text: String) -> Unit,
     bottomContentPadding: Dp = 92.dp
 ) {
     val colors = LocalTarapurColors.current
@@ -181,17 +174,6 @@ fun CommunityForumScreen(
                 onRespondToPrivateReply(replyId, responseText, newStatus)
             },
             onDeleteReply = onDeleteReply
-        )
-    }
-
-    if (activeChatReply != null && !isGuest && !currentUserId.isNullOrBlank()) {
-        ForumPrivateChatSheet(
-            reply = activeChatReply,
-            currentUserId = currentUserId,
-            messagesState = activeChatMessagesState,
-            isSending = isSendingChatMessage,
-            onDismiss = onClosePrivateChat,
-            onSendMessage = { text -> onSendChatMessage(activeChatReply, text) }
         )
     }
 

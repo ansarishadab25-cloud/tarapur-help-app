@@ -39,7 +39,8 @@ class HindiVoiceRecognizer(
     private var readyWatchdog: Runnable? = null
 
     fun setLanguageTag(tag: String) {
-        val clean = tag.trim().ifBlank { "hi-IN" }
+        val raw = tag.trim()
+        val clean = if (raw.isBlank() || raw.startsWith("ur", ignoreCase = true)) "hi-IN" else raw
         languageTag = clean
     }
 
@@ -367,7 +368,8 @@ class HindiVoiceRecognizer(
             promptHindi: String = "Hindi ya Hinglish me apni samasya bolein...",
             languageTag: String = "hi-IN"
         ): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            val resolvedTag = languageTag.trim().ifBlank { "hi-IN" }
+            val raw = languageTag.trim()
+            val resolvedTag = if (raw.isBlank() || raw.startsWith("ur", ignoreCase = true)) "hi-IN" else raw
             putExtra(
                 RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
@@ -375,6 +377,7 @@ class HindiVoiceRecognizer(
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, callingPackage)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, resolvedTag)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, resolvedTag)
+            putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, true)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
             putExtra(RecognizerIntent.EXTRA_PROMPT, promptHindi)

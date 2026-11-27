@@ -45,30 +45,28 @@ fun isAdminUser(user: FirebaseUser?): Boolean {
 }
 
 /**
- * Safely resolves `default_web_client_id` from resources and rejects missing or placeholder values
- * common in standalone / sideloaded builds without matching Firebase SHA-1 OAuth clients.
+ * Validates that `R.string.default_web_client_id` is a real OAuth Web Client ID
+ * (and not a CI fallback placeholder or blank string).
+ */
+internal fun isValidGoogleWebClientId(rawClientId: String?): Boolean {
+    val clientId = rawClientId?.trim().orEmpty()
+    if (clientId.isBlank()) return false
+    val isPlaceholder = clientId.equals("default_web_client_id", ignoreCase = true) ||
+        clientId.contains("placeholder", ignoreCase = true) ||
+        clientId.contains("your_", ignoreCase = true) ||
+        clientId.contains("example", ignoreCase = true) ||
+        clientId.startsWith("TODO", ignoreCase = true) ||
+        !clientId.endsWith(".apps.googleusercontent.com")
+    return !isPlaceholder
+}
+
+/**
+ * Resolves `R.string.default_web_client_id` directly from generated Google Services resources.
  */
 private fun resolveValidWebClientId(context: Context): String? {
     return try {
-        val resId = context.resources.getIdentifier(
-            "default_web_client_id",
-            "string",
-            context.packageName
-        )
-        val raw = if (resId != 0) {
-            context.getString(resId)
-        } else {
-            context.getString(R.string.default_web_client_id)
-        }
-        val clientId = raw.trim()
-        val isPlaceholder = clientId.isBlank() ||
-            clientId.equals("default_web_client_id", ignoreCase = true) ||
-            clientId.contains("placeholder", ignoreCase = true) ||
-            clientId.contains("your_", ignoreCase = true) ||
-            clientId.contains("example", ignoreCase = true) ||
-            clientId.startsWith("TODO", ignoreCase = true) ||
-            !clientId.endsWith(".apps.googleusercontent.com")
-        if (isPlaceholder) null else clientId
+        val clientId = context.getString(R.string.default_web_client_id).trim()
+        if (isValidGoogleWebClientId(clientId)) clientId else null
     } catch (_: Exception) {
         null
     }
@@ -153,7 +151,7 @@ fun onGoogleSignInClicked(
     if (clientId == null) {
         Log.w(TAG, "Google Sign-In aborted: default_web_client_id is missing or a placeholder.")
         onAuthError(
-            "Google Sign-In ke liye valid Web Client ID / SHA-1 zaroori hai — kripya upar 'Naya Account' se Email & Password banakar login karein."
+            "Google Sign-In configuration missing/placeholder (google-services.json ke bina build hua APK). AI Studio se latest Debug APK install karein ya Email & Password se login karein."
         )
         return
     }
@@ -163,12 +161,25 @@ fun onGoogleSignInClicked(
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
-    val request = GetCredentialRequest.Builder()
+    val primaryRequest = GetCredentialRequest.Builder()
         .addCredentialOption(signInOption)
         .build()
     scope.launch {
         try {
-            val cred = credentialManager.getCredential(activity, request).credential
+            val cred = try {
+                credentialManager.getCredential(activity, primaryRequest).credential
+            } catch (_: NoCredentialException) {
+                // Separate single-option request listing all Gmail accounts on the device
+                val fallbackGoogleIdOption = GetGoogleIdOption.Builder()
+                    .setFilterByAuthorizedAccounts(false)
+                    .setServerClientId(clientId)
+                    .setAutoSelectEnabled(false)
+                    .build()
+                val fallbackRequest = GetCredentialRequest.Builder()
+                    .addCredentialOption(fallbackGoogleIdOption)
+                    .build()
+                credentialManager.getCredential(activity, fallbackRequest).credential
+            }
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 val user = withContext(NonCancellable) {
@@ -182,33 +193,29 @@ fun onGoogleSignInClicked(
                 }
             } else {
                 onAuthError(
-                    "Google Sign-In credential invalid mila — kripya upar 'Naya Account' se Email & Password banakar login karein."
+                    "Google Sign-In credential invalid mila — kripya dubara try karein ya 'Naya Account' se login karein."
                 )
             }
         } catch (e: GetCredentialCancellationException) {
-            // In sideloaded APKs missing a registered SHA-1 fingerprint, Credential Manager throws
-            // GetCredentialCancellationException instead of a distinct developer error.
-            Log.w(TAG, "Google Sign-In cancelled or SHA-1 mismatch: ${e.message}", e)
+            Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
             onAuthCancelled()
             onAuthError(
-                "Google Sign-In ke liye SHA-1 zaroori hai (ya sign-in cancel hua) — kripya upar 'Naya Account' se Email & Password banakar login karein."
+                "Google Sign-In cancel hua (agar account choose karne par cancel ho raha hai to is APK ke signing SHA-1 ko Firebase Console me add karna hoga)."
             )
         } catch (e: NoCredentialException) {
-            Log.w(TAG, "No Google credential available (or SHA-1/Web Client ID mismatch): ${e.message}", e)
+            Log.w(TAG, "No Google credential available: ${e.message}", e)
             onAuthError(
-                "Google account ya SHA-1 verify nahi ho paya — kripya upar 'Naya Account' se Email & Password banakar login karein."
+                "Phone me koi Gmail / Google account sign-in ke liye nahi mila. Device Settings me Gmail account add karke dubara try karein."
             )
         } catch (e: GetCredentialException) {
             Log.e(TAG, "Google Credential Manager failed: ${e.type} - ${e.message}", e)
             onAuthError(
-                "Google Sign-In fail hua (${e.localizedMessage ?: e.type}) — Google Sign-In ke liye SHA-1 zaroori hai, kripya upar 'Naya Account' se Email & Password banakar login karein."
+                "Google Sign-In fail hua (${e.localizedMessage ?: e.type}). Kripya Play Services & internet check karke dubara try karein."
             )
         } catch (e: Exception) {
             Log.e(TAG, "Google Sign-In failed", e)
             val detail = mapFirebaseAuthError(e)
-            onAuthError(
-                "Google Sign-In error: $detail — agar sideloaded APK use kar rahe hain to upar 'Naya Account' se Email & Password se login karein."
-            )
+            onAuthError("Google Sign-In error: $detail")
         }
     }
 }

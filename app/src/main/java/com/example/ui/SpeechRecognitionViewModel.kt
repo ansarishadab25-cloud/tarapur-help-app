@@ -48,12 +48,6 @@ enum class VoiceLanguageOption(
         subtitle = "Indian English & Hinglish queries",
         samplePreviewText = "Hello, I am AI Tarapur Sahayak. Speak or type any Tarapur or Bihar citizen service question."
     ),
-    URDU_IN(
-        tag = "ur-IN",
-        displayLabel = "اردو (भारत)",
-        subtitle = "Urdu (India)",
-        samplePreviewText = "آداب، میں اے آئی تارا پور سہایک ہوں۔ آپ بول کر یا لکھ کر اپنا سوال پوچھ سکتے ہیں۔"
-    ),
     BENGALI_IN(
         tag = "bn-IN",
         displayLabel = "বাংলা (भारत)",
@@ -69,7 +63,11 @@ enum class VoiceLanguageOption(
 
     companion object {
         fun fromTag(tag: String?): VoiceLanguageOption {
-            return entries.firstOrNull { it.tag.equals(tag, ignoreCase = true) } ?: HINDI_IN
+            val clean = tag?.trim().orEmpty()
+            if (clean.isBlank() || clean.startsWith("ur", ignoreCase = true)) {
+                return HINDI_IN
+            }
+            return entries.firstOrNull { it.tag.equals(clean, ignoreCase = true) } ?: HINDI_IN
         }
     }
 }
@@ -180,8 +178,21 @@ class SpeechRecognitionViewModel(application: Application) : AndroidViewModel(ap
             val prefs = runCatching { appContext.aiVoiceSettingsDataStore.data.first() }.getOrNull()
             val savedRate = (prefs?.get(KEY_TTS_SPEECH_RATE) ?: 0.95f).coerceIn(0.5f, 1.75f)
             val savedAutoSpeak = prefs?.get(KEY_AUTO_SPEAK) ?: true
-            val savedSttLang = VoiceLanguageOption.fromTag(prefs?.get(KEY_RECOGNITION_LANG)).tag
-            val savedTtsLang = VoiceLanguageOption.fromTag(prefs?.get(KEY_TTS_LANG)).tag
+            val rawSttLang = prefs?.get(KEY_RECOGNITION_LANG)
+            val rawTtsLang = prefs?.get(KEY_TTS_LANG)
+            val savedSttLang = VoiceLanguageOption.fromTag(rawSttLang).tag
+            val savedTtsLang = VoiceLanguageOption.fromTag(rawTtsLang).tag
+
+            if ((rawSttLang != null && !rawSttLang.equals(savedSttLang, ignoreCase = true)) ||
+                (rawTtsLang != null && !rawTtsLang.equals(savedTtsLang, ignoreCase = true))
+            ) {
+                runCatching {
+                    appContext.aiVoiceSettingsDataStore.edit { mutablePrefs ->
+                        mutablePrefs[KEY_RECOGNITION_LANG] = savedSttLang
+                        mutablePrefs[KEY_TTS_LANG] = savedTtsLang
+                    }
+                }
+            }
 
             ttsManager.setSpeechRate(savedRate)
             ttsManager.setLanguageTag(savedTtsLang)

@@ -908,6 +908,31 @@ class TarapurRepository(
         )
     }
 
+    fun observeMyForumPosts(userId: String): Flow<List<ForumPost>> = flow {
+        val uid = requireUserId()
+        check(uid == userId) { "Refusing cross-user forum posts query." }
+        val path = "forum_posts"
+        emitAll(
+            db.collection("forum_posts")
+                .whereEqualTo("userId", uid)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        ForumPost::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedWith(
+                        compareBy<ForumPost> { ForumConstants.isTerminalPostStatus(it.status) }
+                            .thenByDescending { it.urgent }
+                            .thenByDescending { it.createdAt?.seconds ?: 0L }
+                    )
+                }
+                .catch { error ->
+                    logStreamErrorIfActive(error, OperationType.LIST, path, uid)
+                    throw error
+                }
+        )
+    }
+
     suspend fun refreshForumPostsFromServer(): Result<List<ForumPost>> {
         val path = "forum_posts"
         return try {
@@ -1343,6 +1368,95 @@ class TarapurRepository(
                         "userId" to uid,
                         "displayName" to cleanName,
                         "area" to resolvedArea,
+                        "kycStatus" to resolvedKyc,
+                        "available" to true,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateBasicPersonalInfo(
+        userId: String,
+        displayName: String,
+        whatsappNumber: String,
+        preferredArea: String,
+        availableVolunteer: Boolean,
+        fallbackEmail: String = ""
+    ): Result<Unit> {
+        var docPath = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Refusing cross-user personal info update." }
+            val cleanName = displayName.trim()
+            val cleanDigits = whatsappNumber.filter { it.isDigit() }.take(15)
+            require(cleanName.length in 1..60) { "Display Name must be between 1 and 60 characters." }
+            require(cleanDigits.isEmpty() || cleanDigits.length in 10..15) {
+                "WhatsApp / Mobile number must be 10–15 digits or left blank."
+            }
+            require(preferredArea in TarapurConstants.AREAS) {
+                "Please select a valid Tarapur Ward or Locality."
+            }
+
+            val userRef = db.collection("users").document(uid)
+            val userSnap = userRef.get().await()
+            val resolvedKyc = userSnap.getString("kycStatus")
+                ?.takeIf { it in listOf("UNVERIFIED", "SUBMITTED", "VERIFIED") }
+                ?: "UNVERIFIED"
+
+            if (userSnap.exists()) {
+                userRef.update(
+                    mapOf(
+                        "displayName" to cleanName,
+                        "whatsappNumber" to cleanDigits,
+                        "preferredArea" to preferredArea,
+                        "availableVolunteer" to availableVolunteer,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                userRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "displayName" to cleanName,
+                        "email" to fallbackEmail.trim().take(120),
+                        "preferredArea" to preferredArea,
+                        "whatsappNumber" to cleanDigits,
+                        "kycStatus" to "UNVERIFIED",
+                        "blocked" to false,
+                        "availableVolunteer" to availableVolunteer,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+
+            val volunteerRef = db.collection("forum_volunteers").document(uid)
+            docPath = volunteerRef.path
+            val volunteerSnap = volunteerRef.get().await()
+            if (volunteerSnap.exists()) {
+                volunteerRef.update(
+                    mapOf(
+                        "displayName" to cleanName,
+                        "area" to preferredArea,
+                        "kycStatus" to resolvedKyc,
+                        "available" to availableVolunteer,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else if (availableVolunteer) {
+                volunteerRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "displayName" to cleanName,
+                        "area" to preferredArea,
                         "kycStatus" to resolvedKyc,
                         "available" to true,
                         "updatedAt" to FieldValue.serverTimestamp()

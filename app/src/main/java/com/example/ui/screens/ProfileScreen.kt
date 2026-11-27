@@ -65,8 +65,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.AppThemeMode
+import com.example.data.ForumPost
+import com.example.data.ForumReply
+import com.example.data.HelpTask
 import com.example.data.TarapurConstants
 import com.example.data.UserProfile
+import com.example.ui.ActiveForumConversation
+import com.example.ui.UiState
+import com.example.ui.components.UserProfileFirestoreComponent
 import com.example.ui.components.VerificationStepBadge
 import com.example.ui.components.WardDropdownField
 import com.example.ui.theme.BrightLimeGreen
@@ -81,10 +87,30 @@ fun ProfileScreen(
     isGuest: Boolean,
     onNavigateBack: () -> Unit = {},
     profile: UserProfile?,
+    profileState: UiState<UserProfile?> = UiState.Success(profile),
     authDisplayName: String,
     authEmail: String,
     tasksPostedCount: Int,
     tasksHelpedCount: Int,
+    myPostedForumPostsState: UiState<List<ForumPost>> = UiState.Success(emptyList()),
+    myPostedTasksState: UiState<List<HelpTask>> = UiState.Success(emptyList()),
+    forumRepliesByPostId: Map<String, List<ForumReply>> = emptyMap(),
+    activeChatConversationsState: UiState<List<ActiveForumConversation>> = UiState.Success(emptyList()),
+    isSubmitting: Boolean = false,
+    onSavePersonalInfo: (
+        displayName: String,
+        whatsappNumber: String,
+        preferredArea: String,
+        availableVolunteer: Boolean,
+        onSuccess: () -> Unit
+    ) -> Unit = { _, _, _, _, _ -> },
+    onUpdateForumPostStatus: (postId: String, status: String) -> Unit = { _, _ -> },
+    onDeleteForumPost: (postId: String) -> Unit = {},
+    onMarkTaskCompleted: (taskId: String) -> Unit = {},
+    onDeleteTask: (taskId: String) -> Unit = {},
+    onOpenPrivateChat: (ForumReply) -> Unit = {},
+    onOpenForumTab: () -> Unit = {},
+    onOpenCreateTask: () -> Unit = {},
     themeMode: AppThemeMode = AppThemeMode.LIGHT,
     isDarkMode: Boolean,
     useDynamicColor: Boolean = false,
@@ -458,6 +484,30 @@ fun ProfileScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
+            }
+
+            // Firestore User Profile Component (Saved Personal Info, Posted Help Requests, Active Chats)
+            item {
+                UserProfileFirestoreComponent(
+                    profileState = profileState,
+                    authDisplayName = authDisplayName,
+                    authEmail = authEmail,
+                    myPostedForumPostsState = myPostedForumPostsState,
+                    myPostedTasksState = myPostedTasksState,
+                    repliesByPostId = forumRepliesByPostId,
+                    activeChatConversationsState = activeChatConversationsState,
+                    isSubmitting = isSubmitting,
+                    onSavePersonalInfo = onSavePersonalInfo,
+                    onOpenKycModal = onOpenKycModal,
+                    onUpdateForumPostStatus = onUpdateForumPostStatus,
+                    onDeleteForumPost = onDeleteForumPost,
+                    onMarkTaskCompleted = onMarkTaskCompleted,
+                    onDeleteTask = onDeleteTask,
+                    onOpenPrivateChat = onOpenPrivateChat,
+                    onOpenForumTab = onOpenForumTab,
+                    onOpenCreateTask = onOpenCreateTask,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
             }
 
             // Appearance / Dynamic Light, Dark & System Theme Settings Card (Persisted via DataStore)

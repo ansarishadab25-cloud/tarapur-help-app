@@ -28,8 +28,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Map
-import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -65,7 +63,6 @@ import com.example.data.SarkariSevaData
 import com.example.data.SarkariUpdateTopic
 import com.example.data.ShikayatTarget
 import com.example.data.TarapurConstants
-import com.example.data.TarapurMapCategory
 import com.example.data.UserProfile
 import com.example.data.cache.AiQueryCacheEntity
 import com.example.ui.AiAssistantUiState
@@ -94,8 +91,6 @@ fun SarkariSevaScreen(
     onNavigateBack: () -> Unit = {},
     isRefreshing: Boolean = false,
     onRefresh: () -> Unit = {},
-    onOpenQrScanner: () -> Unit = {},
-    onOpenTarapurMap: (TarapurMapCategory) -> Unit = {},
     onOpenLiveVoiceChat: () -> Unit = {},
     autoLiveUpdatesState: AutoLiveUpdatesUiState = AutoLiveUpdatesUiState(),
     onAutoLoadLiveUpdates: () -> Unit = {},
@@ -331,38 +326,6 @@ fun SarkariSevaScreen(
                             .weight(1f)
                             .testTag("sarkari_seva_title")
                     )
-                    Spacer(Modifier.width(8.dp))
-                    IconButton(
-                        onClick = { onOpenTarapurMap(TarapurMapCategory.ALL) },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(ForestElevated)
-                            .testTag("sarkari_map_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Map,
-                            contentDescription = stringResource(R.string.action_tarapur_map),
-                            tint = BrightLimeGreen,
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-                    Spacer(Modifier.width(6.dp))
-                    IconButton(
-                        onClick = onOpenQrScanner,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(ForestElevated)
-                            .testTag("sarkari_qr_scan_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.QrCodeScanner,
-                            contentDescription = stringResource(R.string.action_scan_qr),
-                            tint = BrightLimeGreen,
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
                 }
 
                 Spacer(Modifier.height(14.dp))
@@ -443,15 +406,14 @@ fun SarkariSevaScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                // Top Hero Card: AI तारापुर सहायक (Voice & Text Smart Assistant)
-                if (selectedSubTab != 5) {
+                // Top Hero Card: AI तारापुर सहायक (ONLY in the main Sarkari Seva view)
+                if (selectedSubTab == 0) {
                     item {
                         TarapurAiAssistantCard(
                             assistantState = aiAssistantState,
                             isOnline = offlineGuideState.isOnline,
                             frequentCachedQueries = frequentCachedQueries,
                             recentSearches = recentSearches,
-                            voiceTriggerCounter = 0,
                             onAskAssistant = onAskTarapurAssistant,
                             onRefreshAssistant = onRefreshTarapurAssistant,
                             onResetAssistant = onResetTarapurAssistant,

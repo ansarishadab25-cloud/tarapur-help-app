@@ -118,17 +118,15 @@ enum class ForumScopeFilter(val label: String) {
     MY_REPLIES("My Private Replies")
 }
 
-enum class HomeServiceCategory(
-    val id: String,
-    val label: String,
-    val hindiLabel: String
-) {
-    ALL("all", "All", "सभी"),
-    HEALTH("health", "Health", "स्वास्थ्य"),
-    DOCUMENTS("documents", "Documents", "दस्तावेज़"),
-    LOCAL_HELP("local_help", "Local Help", "लोकल हेल्प"),
-    GOVERNMENT("government", "Government", "सरकारी सेवा")
-}
+data class ActiveForumConversation(
+    val reply: ForumReply,
+    val isRequester: Boolean,
+    val partnerName: String,
+    val partnerVerified: Boolean,
+    val category: String,
+    val postStatus: String,
+    val postArea: String
+)
 
 class TarapurViewModel(
     private val repository: TarapurRepository,
@@ -195,9 +193,6 @@ class TarapurViewModel(
 
     private val _selectedCategoryFilter = MutableStateFlow("All")
     val selectedCategoryFilter: StateFlow<String> = _selectedCategoryFilter.asStateFlow()
-
-    private val _selectedHomeServiceCategory = MutableStateFlow(HomeServiceCategory.ALL)
-    val selectedHomeServiceCategory: StateFlow<HomeServiceCategory> = _selectedHomeServiceCategory.asStateFlow()
 
     private val _isRefreshingHome = MutableStateFlow(false)
     val isRefreshingHome: StateFlow<Boolean> = _isRefreshingHome.asStateFlow()
@@ -393,15 +388,14 @@ class TarapurViewModel(
         combinedMap.values.toList()
     }
 
-    // Combine live Firestore approved tasks with Tarapur demo tasks + search/area/category/service filters
+    // Combine live Firestore approved tasks with Tarapur demo tasks + search/area/category filters
     val filteredOpportunities: StateFlow<UiState<List<HelpTask>>> = combine(
         mergedApprovedTasks,
         _searchQuery,
         _selectedAreaFilter,
-        _selectedCategoryFilter,
-        _selectedHomeServiceCategory
-    ) { allTasks, query, area, category, serviceCategory ->
-        UiState.Success(filterTasks(allTasks, query, area, category, serviceCategory))
+        _selectedCategoryFilter
+    ) { allTasks, query, area, category ->
+        UiState.Success(filterTasks(allTasks, query, area, category))
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
@@ -490,6 +484,22 @@ class TarapurViewModel(
         initialValue = if (currentUserId.isNullOrBlank()) UiState.Success(emptyList()) else UiState.Loading
     )
 
+    val myPostedForumPostsState: StateFlow<UiState<List<ForumPost>>> = if (currentUserId.isNullOrBlank()) {
+        flowOf<UiState<List<ForumPost>>>(UiState.Success(emptyList()))
+    } else {
+        repository.observeMyForumPosts(currentUserId)
+            .map<List<ForumPost>, UiState<List<ForumPost>>> { UiState.Success(it) }
+            .catch { error ->
+                val root = unwrapFirestoreError(error)
+                Log.w(TAG, "Error observing user's posted forum requests", root)
+                emit(UiState.Error(root.message ?: "Failed to load your help requests"))
+            }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = if (currentUserId.isNullOrBlank()) UiState.Success(emptyList()) else UiState.Loading
+    )
+
     val forumRepliesByPostId: StateFlow<Map<String, List<ForumReply>>> = if (currentUserId.isNullOrBlank()) {
         flowOf(emptyMap())
     } else {
@@ -515,6 +525,69 @@ class TarapurViewModel(
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
         initialValue = emptyMap()
     )
+
+    val activeChatConversationsState: StateFlow<UiState<List<ActiveForumConversation>>> =
+        if (currentUserId.isNullOrBlank()) {
+            flowOf<UiState<List<ActiveForumConversation>>>(UiState.Success(emptyList()))
+        } else {
+            combine(
+                forumRepliesByPostId,
+                liveForumPostsState,
+                myPostedForumPostsState
+            ) { repliesMap, livePostsState, myPostsState ->
+                val uid = currentUserId
+                val allReplies = repliesMap.values.flatten()
+                if (allReplies.isEmpty() && livePostsState is UiState.Loading && myPostsState is UiState.Loading) {
+                    return@combine UiState.Loading
+                }
+                val postById = linkedMapOf<String, ForumPost>()
+                (livePostsState as? UiState.Success)?.data.orEmpty().forEach { postById[it.id] = it }
+                (myPostsState as? UiState.Success)?.data.orEmpty().forEach { postById[it.id] = it }
+
+                val activeConversations = allReplies
+                    .filter { reply ->
+                        val linkedPost = postById[reply.postId]
+                        val replyClosed = reply.status == ForumConstants.REPLY_DECLINED ||
+                            reply.status == ForumConstants.REPLY_COMPLETED
+                        val postCompleted = linkedPost != null &&
+                            ForumConstants.isTerminalPostStatus(linkedPost.status)
+                        !replyClosed && !postCompleted
+                    }
+                    .sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
+                    .map { reply ->
+                        val linkedPost = postById[reply.postId]
+                        val isRequester = reply.postAuthorId == uid
+                        val partnerName = if (isRequester) {
+                            reply.volunteerName.ifBlank { "Tarapur Volunteer" }
+                        } else {
+                            linkedPost?.authorName?.takeIf { it.isNotBlank() } ?: "Help Requester"
+                        }
+                        val partnerVerified = if (isRequester) {
+                            reply.volunteerKycStatus == "VERIFIED"
+                        } else {
+                            linkedPost?.authorKycStatus == "VERIFIED"
+                        }
+                        ActiveForumConversation(
+                            reply = reply,
+                            isRequester = isRequester,
+                            partnerName = partnerName,
+                            partnerVerified = partnerVerified,
+                            category = linkedPost?.category ?: ForumConstants.CATEGORY_GENERAL_HELP,
+                            postStatus = linkedPost?.status ?: ForumConstants.STATUS_PENDING,
+                            postArea = linkedPost?.area ?: reply.volunteerArea
+                        )
+                    }
+                UiState.Success(activeConversations)
+            }.catch { error ->
+                val root = unwrapFirestoreError(error)
+                Log.w(TAG, "Error building active chat conversations", root)
+                emit(UiState.Error(root.message ?: "Failed to load active chats"))
+            }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = if (currentUserId.isNullOrBlank()) UiState.Success(emptyList()) else UiState.Loading
+        )
 
     val availableForumVolunteers: StateFlow<List<ForumVolunteer>> = if (currentUserId.isNullOrBlank()) {
         flowOf(emptyList())
@@ -726,10 +799,6 @@ class TarapurViewModel(
         _selectedCategoryFilter.value = category
     }
 
-    fun selectHomeServiceCategory(category: HomeServiceCategory) {
-        _selectedHomeServiceCategory.value = category
-    }
-
     fun refreshHomeFeed(isOnline: Boolean) {
         if (_isRefreshingHome.value) return
         viewModelScope.launch {
@@ -856,6 +925,43 @@ class TarapurViewModel(
                     "Permission denied — Kripya dobara login karein."
                 } else {
                     err.message ?: "Could not update forum profile."
+                }
+                _snackbarMessages.tryEmit(msg)
+            }
+        }
+    }
+
+    fun updateBasicPersonalInfo(
+        displayName: String,
+        whatsappNumber: String,
+        preferredArea: String,
+        availableVolunteer: Boolean,
+        onSuccess: () -> Unit = {}
+    ) {
+        val uid = currentUserId ?: return
+        if (isCurrentUserBlocked()) {
+            _snackbarMessages.tryEmit("Aapka account Admin dwara block kiya gaya hai.")
+            return
+        }
+        viewModelScope.launch {
+            _isSubmitting.value = true
+            val result = repository.updateBasicPersonalInfo(
+                userId = uid,
+                displayName = displayName,
+                whatsappNumber = whatsappNumber,
+                preferredArea = preferredArea,
+                availableVolunteer = availableVolunteer,
+                fallbackEmail = authEmail
+            )
+            _isSubmitting.value = false
+            result.onSuccess {
+                _snackbarMessages.tryEmit("Personal info Firestore me save ho gayi!")
+                onSuccess()
+            }.onFailure { err ->
+                val msg = if (err is FirebaseFirestoreException && err.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                    "Permission denied — Kripya dobara login karein."
+                } else {
+                    err.message ?: "Personal info save nahi ho payi."
                 }
                 _snackbarMessages.tryEmit(msg)
             }
@@ -1748,45 +1854,12 @@ class TarapurViewModel(
         tasks: List<HelpTask>,
         query: String,
         area: String,
-        category: String,
-        serviceCategory: HomeServiceCategory
+        category: String
     ): List<HelpTask> {
         val q = query.trim().lowercase()
         return tasks.filter { task ->
             val matchesArea = area == "All Areas" || task.area.equals(area, ignoreCase = true)
             val matchesCategory = category == "All" || task.category.equals(category, ignoreCase = true)
-            val combinedText = "${task.title} ${task.description} ${task.category} ${task.hospitalName} ${task.bloodGroup}".lowercase()
-            val matchesServiceCategory = when (serviceCategory) {
-                HomeServiceCategory.ALL -> true
-                HomeServiceCategory.HEALTH ->
-                    task.category.equals(TarapurConstants.CATEGORY_URGENT_BLOOD, ignoreCase = true) ||
-                        "medicine" in combinedText ||
-                        "hospital" in combinedText ||
-                        "blood" in combinedText ||
-                        "medical" in combinedText ||
-                        "doctor" in combinedText
-                HomeServiceCategory.DOCUMENTS ->
-                    "document" in combinedText ||
-                        "photocopy" in combinedText ||
-                        "certificate" in combinedText ||
-                        "aadhaar" in combinedText ||
-                        "pan" in combinedText ||
-                        "form" in combinedText ||
-                        "submission" in combinedText
-                HomeServiceCategory.LOCAL_HELP ->
-                    task.category.equals(TarapurConstants.CATEGORY_QUICK_HELP, ignoreCase = true) ||
-                        task.category.equals(TarapurConstants.CATEGORY_PICKUP_DELIVERY, ignoreCase = true) ||
-                        task.category.equals(TarapurConstants.CATEGORY_REPAIR_TECH, ignoreCase = true)
-                HomeServiceCategory.GOVERNMENT ->
-                    "document" in combinedText ||
-                        "submission" in combinedText ||
-                        "block" in combinedText ||
-                        "ward" in combinedText ||
-                        "panchayat" in combinedText ||
-                        "govt" in combinedText ||
-                        "sarkari" in combinedText ||
-                        task.category.equals(TarapurConstants.CATEGORY_QUICK_HELP, ignoreCase = true)
-            }
             val matchesQuery = q.isEmpty() ||
                 task.title.lowercase().contains(q) ||
                 task.description.lowercase().contains(q) ||
@@ -1795,7 +1868,7 @@ class TarapurViewModel(
                 task.posterName.lowercase().contains(q) ||
                 task.bloodGroup.lowercase().contains(q) ||
                 task.hospitalName.lowercase().contains(q)
-            matchesArea && matchesCategory && matchesServiceCategory && matchesQuery
+            matchesArea && matchesCategory && matchesQuery
         }
     }
 

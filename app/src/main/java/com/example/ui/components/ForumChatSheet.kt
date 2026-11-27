@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -241,6 +242,7 @@ fun ForumPrivateChatSheet(
     onDismiss: () -> Unit,
     onSendMessage: (String) -> Unit
 ) {
+    BackHandler(onBack = onDismiss)
     val colors = LocalTarapurColors.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val listState = rememberLazyListState()

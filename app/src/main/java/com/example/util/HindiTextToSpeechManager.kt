@@ -195,7 +195,12 @@ class HindiTextToSpeechManager(
     }
 
     private fun applyLanguageSelection(engine: TextToSpeech) {
-        val targetLocale = Locale.forLanguageTag(preferredLanguageTag)
+        val safeTag = if (preferredLanguageTag.isBlank() || preferredLanguageTag.startsWith("ur", ignoreCase = true)) {
+            "hi-IN"
+        } else {
+            preferredLanguageTag
+        }
+        val targetLocale = Locale.forLanguageTag(safeTag)
         // First try standard setLanguage — most reliable across Indian OEM ROMs & Google Speech Services
         val directLangResult = runCatching { engine.setLanguage(targetLocale) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
         if (directLangResult != TextToSpeech.LANG_MISSING_DATA && directLangResult != TextToSpeech.LANG_NOT_SUPPORTED) {
@@ -237,7 +242,8 @@ class HindiTextToSpeechManager(
         val usable = voices.filter { voice ->
             val features = voice.features.orEmpty()
             TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in features &&
-                !voice.isNetworkConnectionRequired
+                !voice.isNetworkConnectionRequired &&
+                !voice.locale.language.equals("ur", ignoreCase = true)
         }
         if (usable.isEmpty()) return null
 
@@ -266,7 +272,9 @@ class HindiTextToSpeechManager(
             Locale("en", "IN"),
             Locale.getDefault(),
             Locale.US
-        ).distinct()
+        )
+            .filterNot { it.language.equals("ur", ignoreCase = true) }
+            .distinct()
         isActiveVoiceHindi = false
         for (locale in preferredLocales) {
             val result = try {
@@ -283,7 +291,8 @@ class HindiTextToSpeechManager(
     }
 
     fun setLanguageTag(languageTag: String) {
-        val clean = languageTag.trim().ifBlank { "hi-IN" }
+        val raw = languageTag.trim()
+        val clean = if (raw.isBlank() || raw.startsWith("ur", ignoreCase = true)) "hi-IN" else raw
         preferredLanguageTag = clean
         if (isInitialized) {
             tts?.let { runCatching { applyLanguageSelection(it) } }
