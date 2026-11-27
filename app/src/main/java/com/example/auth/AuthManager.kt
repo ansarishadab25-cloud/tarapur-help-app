@@ -149,9 +149,17 @@ fun onGoogleSignInClicked(
 ) {
     val clientId = resolveValidWebClientId(context)
     if (clientId == null) {
-        Log.w(TAG, "Google Sign-In aborted: default_web_client_id is missing or a placeholder.")
+        val rawId = runCatching { context.getString(R.string.default_web_client_id).trim() }.getOrDefault("")
+        val projectId = runCatching { com.google.firebase.FirebaseApp.getInstance().options.projectId }.getOrNull().orEmpty()
+        val diagTag = when {
+            rawId.isBlank() -> "missing"
+            rawId.contains("placeholder", ignoreCase = true) -> "placeholder"
+            else -> "invalid"
+        }
+        Log.w(TAG, "Google Sign-In aborted: default_web_client_id=$diagTag, projectId=$projectId")
         onAuthError(
-            "Is APK me real Firebase google-services.json shamil nahi hai. Seedha AI Studio se APK download karke install karein (ya GitHub Actions me GOOGLE_SERVICES_JSON secret add karke rebuild karein)."
+            "Is APK me real Firebase google-services.json nahi hai ($diagTag${if (projectId.isNotBlank()) ", project=$projectId" else ""}). " +
+                "AI Studio ke Settings menu se APK download karein, ya GitHub Repo -> Settings -> Secrets -> Actions me GOOGLE_SERVICES_JSON aur DEBUG_KEYSTORE_BASE64 add karke rebuild karein."
         )
         return
     }

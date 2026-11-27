@@ -41,7 +41,7 @@ jobs:
             base64 -d debug.keystore.base64 > debug.keystore
           fi
           if [ ! -f debug.keystore ]; then
-            echo "::warning::debug.keystore missing — generating temporary keystore (Google Sign-In SHA-1 will not match Firebase unless DEBUG_KEYSTORE_BASE64 secret or debug.keystore.base64 is present)."
+            echo "::warning::debug.keystore missing — generating temporary keystore. Add DEBUG_KEYSTORE_BASE64 secret so Google Sign-In SHA-1 matches Firebase."
             keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
 
@@ -52,18 +52,20 @@ jobs:
             printf '%s\n' "$GOOGLE_SERVICES_JSON_RAW" > app/google-services.json
           fi
 
-          mkdir -p app/src/main/res/values
           rm -f app/src/main/res/values/ci_fallback.xml
 
+          # Fail fast instead of silently shipping a broken placeholder APK without Firebase Auth / Firestore
           if [ ! -f app/google-services.json ] || grep -q 'remixed-project-id' app/google-services.json; then
-            echo "::warning::app/google-services.json is missing or a remix placeholder! Add GOOGLE_SERVICES_JSON (or GOOGLE_SERVICES_JSON_BASE64) in GitHub Repository Secrets for Google Sign-In & Firestore to work."
-            printf '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <string name="default_web_client_id" translatable="false">123456789012-placeholder.apps.googleusercontent.com</string>\n    <string name="google_app_id" translatable="false">1:123456789012:android:1234567890abcdef123456</string>\n    <string name="google_api_key" translatable="false">AIzaSyPlaceholderKeyForLocalApk123456789</string>\n    <string name="project_id" translatable="false">tarapur-help-seva</string>\n    <string name="gcm_defaultSenderId" translatable="false">123456789012</string>\n    <string name="google_storage_bucket" translatable="false">tarapur-help-seva.appspot.com</string>\n</resources>\n' > app/src/main/res/values/ci_fallback.xml
-          elif ! grep -Eq '"client_type"[[:space:]]*:[[:space:]]*3' app/google-services.json; then
-            echo "::warning::app/google-services.json is missing OAuth Web Client ID (client_type: 3). Download updated google-services.json from Firebase Console."
-            printf '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <string name="default_web_client_id" translatable="false">123456789012-placeholder.apps.googleusercontent.com</string>\n</resources>\n' > app/src/main/res/values/ci_fallback.xml
-          else
-            echo "Verified real app/google-services.json with OAuth Web Client ID (client_type: 3)."
+            echo "::error::Missing real app/google-services.json! Copy app/google-services.json from AI Studio and add it as GitHub Repository Secret 'GOOGLE_SERVICES_JSON' (Settings -> Secrets and variables -> Actions -> New repository secret), then re-run this workflow."
+            exit 1
           fi
+
+          if ! grep -Eq '"client_type"[[:space:]]*:[[:space:]]*3' app/google-services.json; then
+            echo "::error::app/google-services.json is missing OAuth Web Client ID (client_type: 3). Download the latest google-services.json from Firebase Console or AI Studio and update the GOOGLE_SERVICES_JSON secret."
+            exit 1
+          fi
+
+          echo "Verified real app/google-services.json with OAuth Web Client ID (client_type: 3)."
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
