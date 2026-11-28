@@ -58,7 +58,8 @@ class LiveLocationTracker {
         // Emit freshest last-known location immediately so map pin appears without delay
         val bestLastKnown = listOfNotNull(
             if (gpsEnabled) runCatching { manager.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull() else null,
-            if (networkEnabled) runCatching { manager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) }.getOrNull() else null
+            if (networkEnabled) runCatching { manager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) }.getOrNull() else null,
+            runCatching { manager.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER) }.getOrNull()
         ).maxByOrNull { it.time }
 
         if (bestLastKnown != null) {
@@ -76,6 +77,10 @@ class LiveLocationTracker {
                 }
             }
 
+            override fun onLocationChanged(locations: MutableList<Location>) {
+                locations.lastOrNull()?.let { onLocationChanged(it) }
+            }
+
             @Deprecated("Deprecated in Java")
             override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
             override fun onProviderEnabled(provider: String) {}
@@ -90,7 +95,7 @@ class LiveLocationTracker {
                 manager.requestLocationUpdates(
                     LocationManager.GPS_PROVIDER,
                     intervalMs,
-                    5f,
+                    0f,
                     listener,
                     Looper.getMainLooper()
                 )
@@ -102,7 +107,7 @@ class LiveLocationTracker {
                 manager.requestLocationUpdates(
                     LocationManager.NETWORK_PROVIDER,
                     intervalMs,
-                    10f,
+                    0f,
                     listener,
                     Looper.getMainLooper()
                 )

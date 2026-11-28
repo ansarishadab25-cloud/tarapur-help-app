@@ -59,4 +59,7 @@
     <string name="action_start_live_location">Start Live Location (लाइव लोकेशन चालू करें)</string>
     <string name="action_stop_live_location">Stop Tracking (लाइव लोकेशन बंद करें)</string>
     <string name="action_google_maps_directions">Google Maps me Rasta Dekhein</string>
+    <string name="footer_copyright">© 2026 Tarapur Help &amp; Seva. All rights reserved.</string>
+    <string name="security_warning_title">Security Warning (सुरक्षा चेतावनी)</string>
+    <string name="security_warning_close_app">Close App (ऐप बंद करें)</string>
 </resources>

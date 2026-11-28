@@ -2,18 +2,22 @@ package com.example
 
 import android.graphics.Color
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -31,6 +35,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
@@ -81,6 +87,8 @@ import com.example.ui.theme.LocalTarapurColors
 import com.example.ui.theme.TarapurTheme
 import com.example.util.ExternalIntentHelper
 import com.example.util.NetworkStatusMonitor
+import com.example.util.SecurityCheckResult
+import com.example.util.SecurityGuard
 import java.util.Locale
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -101,12 +109,82 @@ private sealed interface PendingAuthAction {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!SecurityGuard.isRunningOnEmulator()) {
+            window.setFlags(
+                WindowManager.LayoutParams.FLAG_SECURE,
+                WindowManager.LayoutParams.FLAG_SECURE
+            )
+        }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
+        val securityResult = SecurityGuard.verifyAppIntegrity(applicationContext)
         setContent {
-            AppRoot()
+            when (securityResult) {
+                is SecurityCheckResult.Valid -> AppRoot()
+                is SecurityCheckResult.Tampered -> SecurityTamperBlockedScreen(
+                    reason = securityResult.reason,
+                    onCloseApp = {
+                        finishAffinity()
+                        finishAndRemoveTask()
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SecurityTamperBlockedScreen(
+    reason: String,
+    onCloseApp: () -> Unit
+) {
+    BackHandler(enabled = true) {
+        onCloseApp()
+    }
+    TarapurTheme(darkTheme = true, dynamicColor = false) {
+        val colors = LocalTarapurColors.current
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.canvas)
+                .testTag("security_tamper_screen")
+        ) {
+            AlertDialog(
+                onDismissRequest = { /* Non-dismissible security block */ },
+                containerColor = colors.cardSurface,
+                title = {
+                    Text(
+                        text = stringResource(R.string.security_warning_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = colors.errorFg,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                },
+                text = {
+                    Text(
+                        text = "$reason\n\nYeh app keval adhikarik Tarapur Help & Seva build par hi chal sakta hai.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.inkPrimary
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = onCloseApp,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.errorFg,
+                            contentColor = colors.cardSurface
+                        ),
+                        modifier = Modifier.testTag("security_tamper_close_button")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.security_warning_close_app),
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            )
         }
     }
 }

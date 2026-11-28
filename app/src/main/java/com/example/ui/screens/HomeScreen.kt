@@ -783,6 +783,13 @@ fun HomeScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.inkTertiary
                     )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.footer_copyright),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.inkTertiary,
+                        modifier = Modifier.testTag("home_footer_copyright")
+                    )
                     if (showSupportFooter) {
                         Spacer(Modifier.height(12.dp))
                         Surface(

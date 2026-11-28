@@ -45,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -366,12 +367,16 @@ private fun LiveLeafletMapView(
 ) {
     var pageLoaded by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    val latestHelperLat by rememberUpdatedState(helperLat)
+    val latestHelperLng by rememberUpdatedState(helperLng)
+    val latestCreatorLat by rememberUpdatedState(creatorLat)
+    val latestCreatorLng by rememberUpdatedState(creatorLng)
 
     val safeHelperLabel = remember(helperLabel) {
-        helperLabel.replace("'", "").replace("\"", "").take(32)
+        helperLabel.replace("'", "").replace("\"", "").replace("<", "").replace(">", "").take(32)
     }
     val safeTaskLabel = remember(taskLabel) {
-        taskLabel.replace("'", "").replace("\"", "").take(32)
+        taskLabel.replace("'", "").replace("\"", "").replace("<", "").replace(">", "").take(32)
     }
 
     val htmlContent = remember(safeHelperLabel, safeTaskLabel) {
@@ -405,15 +410,16 @@ private fun LiveLeafletMapView(
                 settings.cacheMode = WebSettings.LOAD_DEFAULT
                 settings.setSupportZoom(true)
                 settings.builtInZoomControls = false
+                settings.userAgentString = "TarapurHelpSeva/1.0 (Android; Tarapur Munger Civic App)"
                 webChromeClient = WebChromeClient()
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
                         pageLoaded = true
-                        val hLatJs = helperLat?.toString() ?: "null"
-                        val hLngJs = helperLng?.toString() ?: "null"
-                        val cLatJs = creatorLat?.toString() ?: "null"
-                        val cLngJs = creatorLng?.toString() ?: "null"
+                        val hLatJs = latestHelperLat?.toString() ?: "null"
+                        val hLngJs = latestHelperLng?.toString() ?: "null"
+                        val cLatJs = latestCreatorLat?.toString() ?: "null"
+                        val cLngJs = latestCreatorLng?.toString() ?: "null"
                         view?.evaluateJavascript(
                             "if (window.updateTarapurPins) { window.updateTarapurPins($hLatJs, $hLngJs, $cLatJs, $cLngJs); }",
                             null
@@ -473,7 +479,7 @@ private fun buildLeafletHtml(
         <html>
         <head>
           <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-          <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+          <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css';" />
           <style>
             html, body, #map {
               margin: 0;
@@ -524,6 +530,20 @@ private fun buildLeafletHtml(
               font-weight: 700;
               border: 1px solid rgba(184, 242, 91, 0.45);
             }
+            .recenter-btn {
+              position: fixed;
+              bottom: 8px;
+              right: 8px;
+              z-index: 1000;
+              background: rgba(17, 42, 26, 0.92);
+              color: #FFFFFF;
+              border: 1px solid rgba(184, 242, 91, 0.55);
+              border-radius: 999px;
+              padding: 5px 10px;
+              font-size: 11px;
+              font-weight: 700;
+              cursor: pointer;
+            }
             #offline-fallback {
               display: none;
               position: fixed;
@@ -541,6 +561,7 @@ private fun buildLeafletHtml(
         <body>
           <div id="map"></div>
           <div class="tarapur-badge">Tarapur Live • OSM</div>
+          <button class="recenter-btn" onclick="window.recenterTarapurMap && window.recenterTarapurMap()">Center</button>
           <div id="offline-fallback">
             <div>
               <strong style="color:#B8F25B;">Tarapur Live GPS Active</strong><br/>
@@ -555,21 +576,79 @@ private fun buildLeafletHtml(
             var creatorMarker = null;
             var routeLine = null;
             var hasFittedBounds = false;
+            var lastCoords = { hLat: null, hLng: null, cLat: null, cLng: null };
+            var helperAnimFrame = null;
 
-            function initMap() {
-              if (typeof L === 'undefined') {
-                document.getElementById('offline-fallback').style.display = 'flex';
+            function smoothMoveMarker(marker, targetLatLng, onStep) {
+              if (helperAnimFrame) {
+                cancelAnimationFrame(helperAnimFrame);
+                helperAnimFrame = null;
+              }
+              var start = marker.getLatLng();
+              var dLat = targetLatLng[0] - start.lat;
+              var dLng = targetLatLng[1] - start.lng;
+              if (Math.abs(dLat) < 0.000001 && Math.abs(dLng) < 0.000001) {
+                marker.setLatLng(targetLatLng);
+                if (onStep) onStep(targetLatLng);
                 return;
               }
+              var duration = 650;
+              var startTime = performance.now();
+              function tick(now) {
+                var t = Math.min(1, (now - startTime) / duration);
+                var ease = t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t;
+                var cur = [start.lat + dLat * ease, start.lng + dLng * ease];
+                marker.setLatLng(cur);
+                if (onStep) onStep(cur);
+                if (t < 1) {
+                  helperAnimFrame = requestAnimationFrame(tick);
+                } else {
+                  helperAnimFrame = null;
+                }
+              }
+              helperAnimFrame = requestAnimationFrame(tick);
+            }
+
+            function initMap() {
+              if (map || typeof L === 'undefined') return;
+              document.getElementById('offline-fallback').style.display = 'none';
               map = L.map('map', { zoomControl: true, attributionControl: false }).setView(defaultCenter, 15);
               L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
                 maxZoom: 19
               }).addTo(map);
+              if (lastCoords.hLat !== null || lastCoords.cLat !== null) {
+                window.updateTarapurPins(lastCoords.hLat, lastCoords.hLng, lastCoords.cLat, lastCoords.cLng);
+              }
             }
 
-            initMap();
+            if (typeof L === 'undefined') {
+              var fallbackScript = document.createElement('script');
+              fallbackScript.src = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js';
+              fallbackScript.onload = initMap;
+              fallbackScript.onerror = function() {
+                document.getElementById('offline-fallback').style.display = 'flex';
+              };
+              document.head.appendChild(fallbackScript);
+            } else {
+              initMap();
+            }
+
+            window.recenterTarapurMap = function() {
+              if (!map || typeof L === 'undefined') return;
+              var pts = [];
+              if (helperMarker) pts.push(helperMarker.getLatLng());
+              if (creatorMarker) pts.push(creatorMarker.getLatLng());
+              if (pts.length === 2) {
+                map.fitBounds(L.latLngBounds(pts).pad(0.28), { maxZoom: 16, animate: true });
+              } else if (pts.length === 1) {
+                map.setView(pts[0], 16, { animate: true });
+              } else {
+                map.setView(defaultCenter, 15, { animate: true });
+              }
+            };
 
             window.updateTarapurPins = function(hLat, hLng, cLat, cLng) {
+              lastCoords = { hLat: hLat, hLng: hLng, cLat: cLat, cLng: cLng };
               var fb = document.getElementById('fallback-coords');
               if (fb) {
                 fb.innerText = 'Helper: ' + (hLat !== null ? hLat.toFixed(4) + ',' + hLng.toFixed(4) : 'Waiting') +
@@ -592,17 +671,6 @@ private fun buildLeafletHtml(
 
               var points = [];
 
-              if (hLat !== null && hLng !== null) {
-                var hPos = [hLat, hLng];
-                points.push(hPos);
-                if (!helperMarker) {
-                  helperMarker = L.marker(hPos, { icon: helperIcon }).addTo(map)
-                    .bindPopup('<strong>Helper:</strong> $helperLabel');
-                } else {
-                  helperMarker.setLatLng(hPos);
-                }
-              }
-
               if (cLat !== null && cLng !== null) {
                 var cPos = [cLat, cLng];
                 points.push(cPos);
@@ -611,6 +679,22 @@ private fun buildLeafletHtml(
                     .bindPopup('<strong>Task:</strong> $taskLabel');
                 } else {
                   creatorMarker.setLatLng(cPos);
+                }
+              }
+
+              if (hLat !== null && hLng !== null) {
+                var hPos = [hLat, hLng];
+                points.push(hPos);
+                if (!helperMarker) {
+                  helperMarker = L.marker(hPos, { icon: helperIcon }).addTo(map)
+                    .bindPopup('<strong>Helper:</strong> $helperLabel');
+                } else {
+                  smoothMoveMarker(helperMarker, hPos, function(cur) {
+                    if (routeLine && creatorMarker) {
+                      var cp = creatorMarker.getLatLng();
+                      routeLine.setLatLngs([[cp.lat, cp.lng], cur]);
+                    }
+                  });
                 }
               }
 

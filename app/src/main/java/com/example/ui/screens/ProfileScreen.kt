@@ -646,6 +646,30 @@ fun ProfileScreen(
                 }
             }
             }
+
+            // About & Copyright Notice Footer
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "About Tarapur Help & Seva • v${com.example.BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.inkSecondary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.footer_copyright),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.inkTertiary,
+                        modifier = Modifier.testTag("profile_about_copyright")
+                    )
+                }
+            }
         }
     }
 }

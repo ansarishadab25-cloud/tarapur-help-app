@@ -71,6 +71,8 @@ jobs:
           gradle-version: "9.3.1"
 
       - name: Build Debug APK
+        env:
+          RELEASE_CERT_SHA1: ${{ secrets.RELEASE_CERT_SHA1 }}
         run: gradle assembleDebug
 
       - name: Upload APK
