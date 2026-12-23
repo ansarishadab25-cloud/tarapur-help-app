@@ -86,10 +86,11 @@ fun AiVoiceSettingsScreen(
     val state by speechViewModel.uiState.collectAsStateWithLifecycle()
     val rateDisplay = String.format(Locale.US, "%.2fx", state.ttsSpeechRate)
 
+    com.example.ui.components.TarapurAmbientBackground(modifier = Modifier.fillMaxSize()) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.canvas),
+            .background(androidx.compose.ui.graphics.Color.Transparent),
         contentAlignment = Alignment.TopCenter
     ) {
         Column(
@@ -434,6 +435,7 @@ fun AiVoiceSettingsScreen(
                 }
             }
         }
+    }
     }
 }
 

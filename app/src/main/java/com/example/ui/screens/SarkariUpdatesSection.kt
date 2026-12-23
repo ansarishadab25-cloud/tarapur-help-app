@@ -136,6 +136,7 @@ fun SarkariUpdatesSection(
     }
 
     fun copyToClipboard(label: String, text: String) {
+        if (!com.example.ui.security.tryCopyOrNotifyBlocked(context, onShowMessage)) return
         runCatching {
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             cm?.setPrimaryClip(ClipData.newPlainText(label, text))

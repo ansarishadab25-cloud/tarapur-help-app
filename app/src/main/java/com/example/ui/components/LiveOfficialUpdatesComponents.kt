@@ -541,12 +541,14 @@ fun AutoLiveOfficialUpdatesFeedCard(
                             }
                         },
                         onCopy = {
-                            val payload = "${item.titleHindi}\n${item.summaryHindi}\nOfficial Source: ${item.sourceUrl}"
-                            runCatching {
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                cm?.setPrimaryClip(ClipData.newPlainText("Tarapur Official Update", payload))
+                            if (com.example.ui.security.tryCopyOrNotifyBlocked(context, onShowMessage)) {
+                                val payload = "${item.titleHindi}\n${item.summaryHindi}\nOfficial Source: ${item.sourceUrl}"
+                                runCatching {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    cm?.setPrimaryClip(ClipData.newPlainText("Tarapur Official Update", payload))
+                                }
+                                onShowMessage("आधिकारिक अपडेट व लिंक कॉपी हो गया!")
                             }
-                            onShowMessage("आधिकारिक अपडेट व लिंक कॉपी हो गया!")
                         }
                     )
                 }

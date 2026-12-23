@@ -220,7 +220,7 @@ fun SarkariSevaScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.canvas),
+            .background(androidx.compose.ui.graphics.Color.Transparent),
         contentAlignment = Alignment.TopCenter
     ) {
         Column(

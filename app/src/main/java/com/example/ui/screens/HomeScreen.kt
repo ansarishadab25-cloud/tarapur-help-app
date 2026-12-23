@@ -136,7 +136,7 @@ fun HomeScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.canvas),
+            .background(Color.Transparent),
         contentAlignment = Alignment.TopCenter
     ) {
         PullToRefreshBox(
@@ -172,8 +172,17 @@ fun HomeScreen(
                             .clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))
                             .background(
                                 Brush.verticalGradient(
-                                    colors = listOf(DeepForestGreen, ForestCardDark)
+                                    colors = listOf(
+                                        DeepForestGreen,
+                                        com.example.ui.theme.ForestSurface,
+                                        ForestCardDark
+                                    )
                                 )
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = BrightLimeGreen.copy(alpha = if (colors.isDark) 0.16f else 0.10f),
+                                shape = RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
                             )
                     )
 

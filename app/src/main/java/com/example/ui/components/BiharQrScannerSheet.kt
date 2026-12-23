@@ -409,11 +409,13 @@ fun BiharQrScannerSheet(
                         ) {
                             OutlinedButton(
                                 onClick = {
-                                    runCatching {
-                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                        cm?.setPrimaryClip(ClipData.newPlainText("Scanned QR", payload.rawValue))
+                                    if (com.example.ui.security.tryCopyOrNotifyBlocked(context, onShowMessage)) {
+                                        runCatching {
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                            cm?.setPrimaryClip(ClipData.newPlainText("Scanned QR", payload.rawValue))
+                                        }
+                                        onShowMessage("Scanned data clipboard par copy ho gaya!")
                                     }
-                                    onShowMessage("Scanned data clipboard par copy ho gaya!")
                                 },
                                 border = BorderStroke(1.dp, colors.cardBorder),
                                 shape = RoundedCornerShape(12.dp),

@@ -739,23 +739,25 @@ fun SmartShikayatModal(
             ) {
                 OutlinedButton(
                     onClick = {
-                        val finalBody = editableLetter.trim()
-                        val finalTitle = editableSubject.trim().take(72).ifBlank { activeTarget.issueTitle }
-                        clipboardManager.setText(AnnotatedString(finalBody))
-                        onShowMessage("Hindi application copied to clipboard!")
-                        if (!isGuest && !savedOnce && applicantName.trim().length >= 2 && wardOrVillage.trim().length >= 2) {
-                            onSaveToFirestore(
-                                finalTitle,
-                                activeTarget.departmentName,
-                                wardOrVillage.trim(),
-                                finalBody,
-                                applicantName.trim(),
-                                mobileNumber.trim(),
-                                activeTarget.officerEmail,
-                                activeTarget.portalUrl,
-                                "DRAFT"
-                            ) {
-                                savedOnce = true
+                        if (com.example.ui.security.tryCopyOrNotifyBlocked(context, onShowMessage)) {
+                            val finalBody = editableLetter.trim()
+                            val finalTitle = editableSubject.trim().take(72).ifBlank { activeTarget.issueTitle }
+                            clipboardManager.setText(AnnotatedString(finalBody))
+                            onShowMessage("Hindi application copied to clipboard!")
+                            if (!isGuest && !savedOnce && applicantName.trim().length >= 2 && wardOrVillage.trim().length >= 2) {
+                                onSaveToFirestore(
+                                    finalTitle,
+                                    activeTarget.departmentName,
+                                    wardOrVillage.trim(),
+                                    finalBody,
+                                    applicantName.trim(),
+                                    mobileNumber.trim(),
+                                    activeTarget.officerEmail,
+                                    activeTarget.portalUrl,
+                                    "DRAFT"
+                                ) {
+                                    savedOnce = true
+                                }
                             }
                         }
                     },

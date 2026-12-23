@@ -8,12 +8,31 @@ import android.widget.Toast
 
 object ExternalIntentHelper {
 
+    internal fun isSafeExternalUrl(url: String): Boolean {
+        val cleanUrl = url.trim()
+        if (cleanUrl.isBlank()) return false
+        if (cleanUrl.any { it.isWhitespace() || it.code < 0x20 || it.code == 0x7F }) return false
+        val parsed = Uri.parse(cleanUrl)
+        val scheme = parsed.scheme?.lowercase()
+        val host = parsed.host
+        if (scheme != "https" && scheme != "http") return false
+        if (host.isNullOrBlank()) return false
+        // Reject userinfo phishing patterns such as https://gov.in@evil.example
+        if (!parsed.userInfo.isNullOrEmpty()) return false
+        return true
+    }
+
+    internal fun areValidCoordinates(latitude: Double, longitude: Double): Boolean {
+        return latitude.isFinite() &&
+            longitude.isFinite() &&
+            latitude in -90.0..90.0 &&
+            longitude in -180.0..180.0
+    }
+
     fun openOfficialPortal(context: Context, url: String) {
         val cleanUrl = url.trim()
         if (cleanUrl.isBlank()) return
-        val parsed = Uri.parse(cleanUrl)
-        val scheme = parsed.scheme?.lowercase()
-        if ((scheme != "https" && scheme != "http") || parsed.host.isNullOrBlank()) {
+        if (!isSafeExternalUrl(cleanUrl)) {
             Toast.makeText(
                 context,
                 "Invalid or unsupported portal link.",
@@ -21,6 +40,7 @@ object ExternalIntentHelper {
             ).show()
             return
         }
+        val parsed = Uri.parse(cleanUrl)
         val intent = Intent(Intent.ACTION_VIEW, parsed).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -77,7 +97,7 @@ object ExternalIntentHelper {
             } catch (_: ActivityNotFoundException) {
                 Toast.makeText(
                     context,
-                    "No email app found. Application copied or ready for $cleanEmail",
+                    "No email app found. Please send email to $cleanEmail",
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -100,7 +120,7 @@ object ExternalIntentHelper {
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(
                 context,
-                "SMS app not found. Send \"$body\" to $cleaned",
+                "SMS app not found. Please send SMS to $cleaned",
                 Toast.LENGTH_LONG
             ).show()
         }
@@ -119,6 +139,14 @@ object ExternalIntentHelper {
         longitude: Double,
         label: String
     ) {
+        if (!areValidCoordinates(latitude, longitude)) {
+            Toast.makeText(
+                context,
+                "Invalid GPS coordinates.",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
         val destQuery = if (label.isNotBlank()) {
             Uri.encode("$label, Tarapur, Munger, Bihar 813221")
         } else {

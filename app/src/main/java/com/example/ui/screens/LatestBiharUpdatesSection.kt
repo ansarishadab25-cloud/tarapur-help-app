@@ -252,11 +252,13 @@ fun LatestBiharUpdatesSection(
             onStopSpeaking = onStopSpeaking,
             onOpenUrl = { url -> ExternalIntentHelper.openOfficialPortal(context, url) },
             onCopyText = { text ->
-                runCatching {
-                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    cm?.setPrimaryClip(ClipData.newPlainText("Live Bihar Update", text))
+                if (com.example.ui.security.tryCopyOrNotifyBlocked(context, onShowMessage)) {
+                    runCatching {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText("Live Bihar Update", text))
+                    }
+                    onShowMessage("अपडेट क्लिपबोर्ड पर कॉपी हो गया!")
                 }
-                onShowMessage("अपडेट क्लिपबोर्ड पर कॉपी हो गया!")
             }
         )
 

@@ -154,7 +154,7 @@ fun ProfileScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.canvas),
+            .background(androidx.compose.ui.graphics.Color.Transparent),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
@@ -655,6 +655,22 @@ fun ProfileScreen(
                         .padding(horizontal = 20.dp, vertical = 10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    Surface(
+                        color = colors.limeTintBg,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .border(1.dp, colors.limeTintBorder, RoundedCornerShape(50))
+                            .testTag("profile_security_status_badge")
+                    ) {
+                        Text(
+                            text = "Protected: Anti-Tamper • Screen Shield • No Copy-Paste",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.limeTintFg,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
                     Text(
                         text = "About Tarapur Help & Seva • v${com.example.BuildConfig.VERSION_NAME}",
                         style = MaterialTheme.typography.labelMedium,

@@ -2,12 +2,13 @@ package com.example
 
 import android.graphics.Color
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -77,6 +78,7 @@ import com.example.ui.components.GeminiLiveVoiceSheet
 import com.example.ui.components.KycVerificationModal
 import com.example.ui.components.LoginRegisterModal
 import com.example.ui.components.SupportTarapurModal
+import com.example.ui.components.TarapurAmbientBackground
 import com.example.ui.components.TarapurBottomNavBar
 import com.example.ui.components.TarapurNavigationRail
 import com.example.ui.components.TarapurSosSheet
@@ -87,6 +89,8 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MyTasksScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.SarkariSevaScreen
+import com.example.ui.security.ContentProtectionProvider
+import com.example.ui.security.blockClipboardKeyEvents
 import com.example.ui.theme.LocalTarapurColors
 import com.example.ui.theme.TarapurTheme
 import com.example.util.ExternalIntentHelper
@@ -113,27 +117,30 @@ private sealed interface PendingAuthAction {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (!SecurityGuard.isRunningOnEmulator()) {
-            window.setFlags(
-                WindowManager.LayoutParams.FLAG_SECURE,
-                WindowManager.LayoutParams.FLAG_SECURE
-            )
-        }
+        SecurityGuard.applyWindowSecurity(this)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
         val securityResult = SecurityGuard.verifyAppIntegrity(applicationContext)
         setContent {
-            when (securityResult) {
-                is SecurityCheckResult.Valid -> AppRoot()
-                is SecurityCheckResult.Tampered -> SecurityTamperBlockedScreen(
-                    reason = securityResult.reason,
-                    onCloseApp = {
-                        finishAffinity()
-                        finishAndRemoveTask()
+            ContentProtectionProvider {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .blockClipboardKeyEvents()
+                ) {
+                    when (securityResult) {
+                        is SecurityCheckResult.Valid -> AppRoot()
+                        is SecurityCheckResult.Tampered -> SecurityTamperBlockedScreen(
+                            reason = securityResult.reason,
+                            onCloseApp = {
+                                finishAffinity()
+                                finishAndRemoveTask()
+                            }
+                        )
                     }
-                )
+                }
             }
         }
     }
@@ -149,11 +156,9 @@ private fun SecurityTamperBlockedScreen(
     }
     TarapurTheme(darkTheme = true, dynamicColor = false) {
         val colors = LocalTarapurColors.current
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(colors.canvas)
-                .testTag("security_tamper_screen")
+        TarapurAmbientBackground(
+            forceDark = true,
+            modifier = Modifier.testTag("security_tamper_screen")
         ) {
             AlertDialog(
                 onDismissRequest = { /* Non-dismissible security block */ },
@@ -741,11 +746,12 @@ private fun TarapurMainShell(
         )
     }
 
+    TarapurAmbientBackground(modifier = Modifier.fillMaxSize()) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavRail = maxWidth >= 700.dp
 
         Scaffold(
-            containerColor = colors.canvas,
+            containerColor = androidx.compose.ui.graphics.Color.Transparent,
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             floatingActionButton = {
                 if ((selectedTab == MainTab.HOME || selectedTab == MainTab.SARKARI_SEVA) && !showLiveVoiceSheet) {
@@ -788,13 +794,16 @@ private fun TarapurMainShell(
                     )
                 }
 
-                Box(
+                Crossfade(
+                    targetState = selectedTab,
+                    animationSpec = tween(durationMillis = 260),
+                    label = "main_tab_crossfade",
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxSize()
                         .padding(top = 0.dp)
-                ) {
-                    when (selectedTab) {
+                ) { tab ->
+                    when (tab) {
                         MainTab.HOME -> HomeScreen(
                             opportunitiesState = opportunitiesState,
                             userProfile = userProfile,
@@ -1233,5 +1242,6 @@ private fun TarapurMainShell(
                 }
             }
         }
+    }
     }
 }

@@ -117,14 +117,15 @@ fun OfflineGuideStandaloneScreen(
         }
     }
 
+    com.example.ui.components.TarapurAmbientBackground(modifier = Modifier.fillMaxSize()) {
     Scaffold(
-        containerColor = colors.canvas,
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(colors.canvas)
+                .background(androidx.compose.ui.graphics.Color.Transparent)
                 .padding(bottom = innerPadding.calculateBottomPadding()),
             contentAlignment = Alignment.TopCenter
         ) {
@@ -197,6 +198,7 @@ fun OfflineGuideStandaloneScreen(
                 }
             }
         }
+    }
     }
 }
 
@@ -391,8 +393,10 @@ fun OfflineGuideTabContent(
                         contact = contact,
                         onDial = { phone -> ExternalIntentHelper.dialHelpline(context, phone) },
                         onCopy = { label, value ->
-                            clipboard.setText(AnnotatedString(value))
-                            onShowMessage("$label copied: $value")
+                            if (com.example.ui.security.tryCopyOrNotifyBlocked(context, onShowMessage)) {
+                                clipboard.setText(AnnotatedString(value))
+                                onShowMessage("$label copied: $value")
+                            }
                         },
                         onTogglePin = { onTogglePinContact(contact.id, contact.isPinned) }
                     )
@@ -432,9 +436,11 @@ fun OfflineGuideTabContent(
                         term = term,
                         onToggleBookmark = { onToggleBookmarkGlossary(term.id, term.isBookmarked) },
                         onCopyTerm = {
-                            val copiedText = "${term.hindiTitle} (${term.englishSubtitle}): ${term.hindiMeaning}"
-                            clipboard.setText(AnnotatedString(copiedText))
-                            onShowMessage("${term.hindiTitle} copied to clipboard!")
+                            if (com.example.ui.security.tryCopyOrNotifyBlocked(context, onShowMessage)) {
+                                val copiedText = "${term.hindiTitle} (${term.englishSubtitle}): ${term.hindiMeaning}"
+                                clipboard.setText(AnnotatedString(copiedText))
+                                onShowMessage("${term.hindiTitle} copied to clipboard!")
+                            }
                         }
                     )
                 }

@@ -2,8 +2,10 @@ package com.example.ui.components
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.net.http.SslError
 import android.text.TextUtils
 import android.view.MotionEvent
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -414,16 +416,29 @@ private fun LiveLeafletMapView(
                 settings.domStorageEnabled = true
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
+                settings.setGeolocationEnabled(false)
+                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 settings.cacheMode = WebSettings.LOAD_DEFAULT
                 settings.setSupportZoom(true)
                 settings.builtInZoomControls = false
                 settings.userAgentString = "TarapurHelpSeva/1.0 (Android; Tarapur Munger Civic App)"
+                isLongClickable = false
+                isHapticFeedbackEnabled = false
+                setOnLongClickListener { true }
                 webChromeClient = WebChromeClient()
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(
                         view: WebView?,
                         request: WebResourceRequest?
                     ): Boolean = true
+
+                    override fun onReceivedSslError(
+                        view: WebView?,
+                        handler: SslErrorHandler?,
+                        error: SslError?
+                    ) {
+                        handler?.cancel()
+                    }
 
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
@@ -508,6 +523,9 @@ private fun buildLeafletHtml(
               height: 100%;
               background: #112A1A;
               font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+              -webkit-user-select: none;
+              user-select: none;
+              -webkit-touch-callout: none;
             }
             .pin-helper {
               width: 28px;
@@ -590,6 +608,9 @@ private fun buildLeafletHtml(
           </div>
           <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
           <script>
+            ['contextmenu', 'copy', 'cut', 'selectstart'].forEach(function(evt) {
+              document.addEventListener(evt, function(e) { e.preventDefault(); }, false);
+            });
             var defaultCenter = [$defaultLat, $defaultLng];
             var map = null;
             var helperMarker = null;
