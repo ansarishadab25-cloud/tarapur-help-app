@@ -438,10 +438,12 @@ fun SupportTarapurModal(
                                 Spacer(Modifier.width(8.dp))
                                 OutlinedButton(
                                     onClick = {
-                                        clipboardManager.setText(AnnotatedString(copyUpi))
-                                        copiedFeedback = true
-                                        Toast.makeText(context, "Copied!", Toast.LENGTH_SHORT).show()
-                                        onShowMessage("UPI ID Copied! ($copyUpi)")
+                                        if (com.example.ui.security.tryCopyOrNotifyBlocked(context, onShowMessage)) {
+                                            clipboardManager.setText(AnnotatedString(copyUpi))
+                                            copiedFeedback = true
+                                            Toast.makeText(context, "Copied!", Toast.LENGTH_SHORT).show()
+                                            onShowMessage("UPI ID Copied! ($copyUpi)")
+                                        }
                                     },
                                     border = BorderStroke(1.dp, colors.headingAccent.copy(alpha = 0.5f)),
                                     shape = RoundedCornerShape(10.dp),

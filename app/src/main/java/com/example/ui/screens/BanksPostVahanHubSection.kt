@@ -173,7 +173,11 @@ fun BanksPostVahanHubSection(
                             )
                             onShowMessage(
                                 if (copied) "${branch.ifscOrCodeLabel} कॉपी हुआ: ${branch.ifscOrCodeValue}"
-                                else "कॉपी नहीं हो सका"
+                                else if (!com.example.util.SecurityGuard.isCopyPasteAllowed()) {
+                                    com.example.util.SecurityGuard.COPY_BLOCKED_MESSAGE_HINDI
+                                } else {
+                                    "कॉपी नहीं हो सका"
+                                }
                             )
                         },
                         onOpenDirections = {

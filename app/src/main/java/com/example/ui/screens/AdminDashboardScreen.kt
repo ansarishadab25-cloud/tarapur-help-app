@@ -164,14 +164,15 @@ fun AdminDashboardScreen(
         "Notices (${state.biharNotices.size})"
     )
 
+    com.example.ui.components.TarapurAmbientBackground(modifier = Modifier.fillMaxSize()) {
     Scaffold(
-        containerColor = colors.canvas,
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { _ ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(colors.canvas),
+                .background(androidx.compose.ui.graphics.Color.Transparent),
             contentAlignment = Alignment.TopCenter
         ) {
             Column(
@@ -634,6 +635,7 @@ fun AdminDashboardScreen(
                 }
             }
         }
+    }
     }
 }
 

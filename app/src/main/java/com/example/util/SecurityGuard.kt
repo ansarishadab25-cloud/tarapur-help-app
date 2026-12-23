@@ -1,9 +1,12 @@
 package com.example.util
 
+import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.pm.Signature
 import android.os.Build
+import android.os.Debug
+import android.view.WindowManager
 import com.example.BuildConfig
 import java.security.MessageDigest
 import java.util.Locale
@@ -20,19 +23,68 @@ sealed interface SecurityCheckResult {
  * 1. Package name matches the official applicationId ("com.aistudio.tarapurseva.kqmztx").
  * 2. APK signing certificate SHA-1 matches the authorized debug certificate or any
  *    configured release certificate(s) supplied via BuildConfig.RELEASE_CERT_SHA1.
+ * 3. Release builds reject an actively attached debugger.
+ *
+ * Also centralizes window hardening (FLAG_SECURE, recents privacy, overlay blocking,
+ * tapjacking touch filter) and the global no-copy-paste data protection policy.
  */
 object SecurityGuard {
 
     const val EXPECTED_PACKAGE_NAME: String = "com.aistudio.tarapurseva.kqmztx"
 
+    /**
+     * Global data protection policy: prevents copying/pasting app data through the
+     * system clipboard, floating text toolbars, keyboard shortcuts, or WebView menus.
+     */
+    const val ALLOW_DATA_COPY_PASTE: Boolean = false
+
+    const val COPY_BLOCKED_MESSAGE_HINDI: String =
+        "सुरक्षा के कारण इस ऐप में डाटा कॉपी-पेस्ट बंद है।"
+
     private const val DEBUG_CERT_SHA1: String =
         "9B:64:FA:12:C6:65:75:1B:A8:1C:8A:E9:25:C8:1A:C0:23:D0:7F:E8"
+
+    fun isCopyPasteAllowed(): Boolean = ALLOW_DATA_COPY_PASTE
+
+    fun applyWindowSecurity(activity: Activity) {
+        val isEmulator = isRunningOnEmulator()
+        if (!isEmulator) {
+            activity.window.setFlags(
+                WindowManager.LayoutParams.FLAG_SECURE,
+                WindowManager.LayoutParams.FLAG_SECURE
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                runCatching { activity.setRecentsScreenshotEnabled(false) }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                runCatching { activity.window.setHideOverlayWindows(true) }
+            }
+        }
+        // Reject touch events passed through obscuring overlays (anti-tapjacking).
+        runCatching {
+            activity.window.decorView.filterTouchesWhenObscured = true
+        }
+    }
+
+    fun isDebuggerAttachedInRelease(
+        isDebugBuild: Boolean = BuildConfig.DEBUG,
+        debuggerConnected: Boolean = Debug.isDebuggerConnected() || Debug.waitingForDebugger(),
+        isEmulator: Boolean = isRunningOnEmulator()
+    ): Boolean {
+        return !isDebugBuild && !isEmulator && debuggerConnected
+    }
 
     fun verifyAppIntegrity(context: Context): SecurityCheckResult {
         val appContext = context.applicationContext
         if (appContext.packageName != EXPECTED_PACKAGE_NAME) {
             return SecurityCheckResult.Tampered(
                 "Unauthorized package detected. Please install the official Tarapur Help & Seva app."
+            )
+        }
+
+        if (isDebuggerAttachedInRelease()) {
+            return SecurityCheckResult.Tampered(
+                "Active debugger detected on a release build. Please close debugging tools and restart the official app."
             )
         }
 

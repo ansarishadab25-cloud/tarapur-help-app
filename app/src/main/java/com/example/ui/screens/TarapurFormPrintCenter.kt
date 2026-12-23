@@ -816,7 +816,12 @@ fun TarapurFormPrintCenter(
                                 text = editableA4Text
                             )
                             onShowMessage(
-                                if (copied) "पूरा फॉर्म कॉपी हो गया है!" else "कॉपी नहीं हो पाया"
+                                if (copied) "पूरा फॉर्म कॉपी हो गया है!"
+                                else if (!com.example.util.SecurityGuard.isCopyPasteAllowed()) {
+                                    com.example.util.SecurityGuard.COPY_BLOCKED_MESSAGE_HINDI
+                                } else {
+                                    "कॉपी नहीं हो पाया"
+                                }
                             )
                         },
                         border = BorderStroke(1.dp, colors.cardBorder),

@@ -1299,6 +1299,9 @@ fun TarapurAiAssistantCard(
                                 )
                                 IconButton(
                                     onClick = {
+                                        if (!com.example.ui.security.tryCopyOrNotifyBlocked(context, onShowMessage)) {
+                                            return@IconButton
+                                        }
                                         val copyPayload = buildString {
                                             appendLine("AI तारापुर सहायक — ${dept.displayTitleHindi}")
                                             appendLine()

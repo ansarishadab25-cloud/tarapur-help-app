@@ -906,11 +906,13 @@ fun GeminiLiveVoiceSheet(
                                         }
                                         IconButton(
                                             onClick = {
-                                                runCatching {
-                                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                                    cm?.setPrimaryClip(ClipData.newPlainText("AI Reply", turn.text))
+                                                if (com.example.ui.security.tryCopyOrNotifyBlocked(context, onShowMessage)) {
+                                                    runCatching {
+                                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                        cm?.setPrimaryClip(ClipData.newPlainText("AI Reply", turn.text))
+                                                    }
+                                                    onShowMessage("जवाब कॉपी हो गया!")
                                                 }
-                                                onShowMessage("जवाब कॉपी हो गया!")
                                             }
                                         ) {
                                             Icon(

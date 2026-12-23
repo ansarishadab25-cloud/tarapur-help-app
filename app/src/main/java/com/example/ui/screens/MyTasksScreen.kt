@@ -167,7 +167,7 @@ fun MyTasksScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.canvas),
+            .background(androidx.compose.ui.graphics.Color.Transparent),
         contentAlignment = Alignment.TopCenter
     ) {
         Column(
@@ -1093,7 +1093,11 @@ private fun ComplaintCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(
-                    onClick = { clipboardManager.setText(AnnotatedString(complaint.details)) },
+                    onClick = {
+                        if (com.example.ui.security.tryCopyOrNotifyBlocked(context)) {
+                            clipboardManager.setText(AnnotatedString(complaint.details))
+                        }
+                    },
                     border = BorderStroke(1.dp, colors.cardBorder),
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),

@@ -198,7 +198,7 @@ fun CommunityForumScreen(
         onRefresh = onRefresh,
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.canvas)
+            .background(androidx.compose.ui.graphics.Color.Transparent)
     ) {
         LazyColumn(
             modifier = Modifier
@@ -938,7 +938,7 @@ private fun ForumGuestPrivacyGate(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.canvas)
+            .background(androidx.compose.ui.graphics.Color.Transparent)
             .padding(bottom = bottomContentPadding)
     ) {
         Box(

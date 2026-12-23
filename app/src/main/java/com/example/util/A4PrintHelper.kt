@@ -9,6 +9,7 @@ import android.print.PrintAttributes
 import android.print.PrintManager
 import android.text.TextUtils
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -37,6 +38,10 @@ object A4PrintHelper {
                 settings.javaScriptEnabled = false
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
+                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                isLongClickable = false
+                isHapticFeedbackEnabled = false
+                setOnLongClickListener { true }
             }
             activePrintWebView = webView
 
@@ -84,6 +89,9 @@ object A4PrintHelper {
         label: String,
         text: String
     ): Boolean {
+        if (!SecurityGuard.isCopyPasteAllowed()) {
+            return false
+        }
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             ?: return false
         clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
@@ -150,6 +158,9 @@ object A4PrintHelper {
                   line-height: 1.72;
                   margin: 0;
                   padding: 0;
+                  -webkit-user-select: none;
+                  user-select: none;
+                  -webkit-touch-callout: none;
                 }
                 .header-strip {
                   border-bottom: 2px solid #0B2518;
