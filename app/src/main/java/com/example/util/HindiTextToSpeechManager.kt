@@ -12,6 +12,13 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import android.util.Log
+import com.example.data.GeminiRestClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import java.util.Locale
 import java.util.UUID
 
@@ -33,6 +40,11 @@ class HindiTextToSpeechManager(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private var focusRequest: AudioFocusRequest? = null
+    private val pcmPlayer = GeminiPcmAudioPlayer(appContext)
+    private val managerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var neuralTtsJob: Job? = null
+    private var lastNeuralFailureTs: Long = 0L
+    private var consecutiveNeuralFailures: Int = 0
 
     private var tts: TextToSpeech? = null
     private var isInitialized = false
@@ -45,8 +57,10 @@ class HindiTextToSpeechManager(
     private var pendingSpeechText: String? = null
     private var lastAttemptedRawText: String? = null
     private var retriedCurrentUtterance = false
+    private var localTtsStarted = false
     private var activeUtteranceId: String? = null
     private var speakingWatchdog: Runnable? = null
+    private var localStartWatchdog: Runnable? = null
 
     init {
         initializeTts(enginePackage = null)
@@ -132,6 +146,8 @@ class HindiTextToSpeechManager(
 
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
+                localTtsStarted = true
+                cancelLocalStartWatchdog()
                 postMain {
                     onSpeakingChanged(true)
                     onError(null)
@@ -204,22 +220,23 @@ class HindiTextToSpeechManager(
         // First try standard setLanguage — most reliable across Indian OEM ROMs & Google Speech Services
         val directLangResult = runCatching { engine.setLanguage(targetLocale) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
         if (directLangResult != TextToSpeech.LANG_MISSING_DATA && directLangResult != TextToSpeech.LANG_NOT_SUPPORTED) {
-            val bestVoice = pickBestInstalledVoice(engine, targetLocale)
-            if (bestVoice != null) {
-                val voiceResult = runCatching { engine.setVoice(bestVoice) }.getOrDefault(TextToSpeech.ERROR)
+            val matchingVoice = pickBestInstalledVoice(engine, targetLocale, requireTargetLanguage = true)
+            if (matchingVoice != null) {
+                val voiceResult = runCatching { engine.setVoice(matchingVoice) }.getOrDefault(TextToSpeech.ERROR)
                 if (voiceResult == TextToSpeech.SUCCESS) {
-                    isActiveVoiceHindi = bestVoice.locale.language.equals("hi", ignoreCase = true)
-                    Log.d(TAG, "Selected TTS voice: ${bestVoice.name} (${bestVoice.locale}), hindi=$isActiveVoiceHindi")
+                    isActiveVoiceHindi = matchingVoice.locale.language.equals("hi", ignoreCase = true)
+                    Log.d(TAG, "Selected matching TTS voice: ${matchingVoice.name} (${matchingVoice.locale}), hindi=$isActiveVoiceHindi")
                     return
                 }
             }
+            // Trust direct setLanguage(hi-IN) instead of overriding it with an English voice
             isActiveVoiceHindi = targetLocale.language.equals("hi", ignoreCase = true)
             Log.d(TAG, "Selected TTS language directly: $targetLocale (hindi=$isActiveVoiceHindi)")
             return
         }
 
-        // Otherwise probe installed local voices before falling back to safe English/Hindi locales
-        val selectedVoice = pickBestInstalledVoice(engine, targetLocale)
+        // Otherwise probe installed local/network voices matching target before falling back
+        val selectedVoice = pickBestInstalledVoice(engine, targetLocale, requireTargetLanguage = false)
         if (selectedVoice != null) {
             val voiceResult = runCatching { engine.setVoice(selectedVoice) }.getOrDefault(TextToSpeech.ERROR)
             if (voiceResult == TextToSpeech.SUCCESS) {
@@ -231,7 +248,11 @@ class HindiTextToSpeechManager(
         selectFallbackLanguage(engine, targetLocale)
     }
 
-    private fun pickBestInstalledVoice(engine: TextToSpeech, targetLocale: Locale): Voice? {
+    private fun pickBestInstalledVoice(
+        engine: TextToSpeech,
+        targetLocale: Locale,
+        requireTargetLanguage: Boolean
+    ): Voice? {
         val voices = try {
             engine.voices.orEmpty()
         } catch (_: Throwable) {
@@ -239,30 +260,36 @@ class HindiTextToSpeechManager(
         }
         if (voices.isEmpty()) return null
 
-        val usable = voices.filter { voice ->
+        val allUsable = voices.filter { voice ->
             val features = voice.features.orEmpty()
             TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in features &&
-                !voice.isNetworkConnectionRequired &&
                 !voice.locale.language.equals("ur", ignoreCase = true)
         }
-        if (usable.isEmpty()) return null
+        if (allUsable.isEmpty()) return null
 
+        val offlineUsable = allUsable.filter { !it.isNetworkConnectionRequired }
+        // Strictly prefer offline voices so Android TTS never hangs silently on un-downloaded network stubs
+        val pool = offlineUsable.ifEmpty { return null }
         val targetLang = targetLocale.language
         val targetCountry = targetLocale.country
 
-        return usable.firstOrNull {
+        pool.firstOrNull {
             it.locale.language.equals(targetLang, ignoreCase = true) &&
                 (targetCountry.isBlank() || it.locale.country.equals(targetCountry, ignoreCase = true))
-        } ?: usable.firstOrNull {
+        }?.let { return it }
+        pool.firstOrNull {
             it.locale.language.equals(targetLang, ignoreCase = true)
-        } ?: usable.firstOrNull {
+        }?.let { return it }
+        if (requireTargetLanguage) return null
+
+        return pool.firstOrNull {
             it.locale.language.equals("hi", ignoreCase = true)
-        } ?: usable.firstOrNull {
+        } ?: pool.firstOrNull {
             it.locale.language.equals("en", ignoreCase = true) &&
                 it.locale.country.equals("IN", ignoreCase = true)
-        } ?: usable.firstOrNull {
+        } ?: pool.firstOrNull {
             it.locale.language.equals("en", ignoreCase = true)
-        } ?: usable.firstOrNull()
+        } ?: pool.firstOrNull()
     }
 
     private fun selectFallbackLanguage(engine: TextToSpeech, targetLocale: Locale) {
@@ -317,15 +344,99 @@ class HindiTextToSpeechManager(
         if (cleaned.isBlank()) return
         lastAttemptedRawText = cleaned
         retriedCurrentUtterance = false
+        localTtsStarted = false
 
-        if (!isInitialized || tts == null) {
-            pendingSpeechText = cleaned
-            if (!isInitializing) {
-                initializeTts(enginePackage = null)
+        // Stop any previous neural or local playback cleanly
+        neuralTtsJob?.cancel()
+        neuralTtsJob = null
+        pcmPlayer.stop()
+        cancelLocalStartWatchdog()
+        cancelSpeakingWatchdog()
+        runCatching { tts?.stop() }
+
+        // Ensure loudspeaker/media routing and warn clearly if volume is 0
+        runCatching {
+            audioManager?.let { am ->
+                if (am.mode != AudioManager.MODE_NORMAL) {
+                    am.mode = AudioManager.MODE_NORMAL
+                }
+            }
+        }
+        val currentVolume = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: -1
+        if (currentVolume == 0) {
+            postMain {
+                onError("Phone ka Media Volume 0 (Mute) hai — awaaz sunne ke liye 'आवाज़ बढ़ाएं' dabayein.")
+            }
+        } else {
+            postMain { onError(null) }
+        }
+
+        // 1. Primary audible engine: Gemini Neural Hindi Audio via AudioTrack (works on EVERY phone & emulator!)
+        val cooldownActive = consecutiveNeuralFailures >= 2 &&
+            (System.currentTimeMillis() - lastNeuralFailureTs) < NEURAL_COOLDOWN_MS
+        if (GeminiRestClient.hasConfiguredApiKey() && !cooldownActive) {
+            val cacheKey = "${preferredLanguageTag}|${cleaned.take(300)}"
+            val cached = pcmPlayer.getCached(cacheKey)
+            if (cached != null) {
+                playNeuralAudio(cached, cleaned)
+                return
+            }
+
+            postMain { onSpeakingChanged(true) }
+            neuralTtsJob = managerScope.launch {
+                val result = runCatching {
+                    GeminiRestClient.generateSpeechAudio(
+                        text = cleaned,
+                        voiceName = "Kore"
+                    )
+                }
+                if (isDestroyed) return@launch
+                result.onSuccess { audio ->
+                    consecutiveNeuralFailures = 0
+                    pcmPlayer.putCached(cacheKey, audio)
+                    playNeuralAudio(audio, cleaned)
+                }.onFailure { err ->
+                    Log.w(TAG, "Gemini Neural TTS unavailable (${err.message}); falling back to local Android TTS")
+                    consecutiveNeuralFailures += 1
+                    lastNeuralFailureTs = System.currentTimeMillis()
+                    speakWithLocalAndroidTts(cleaned)
+                }
             }
             return
         }
 
+        // 2. Fallback: Local Android TextToSpeech (strict offline voice + phonetic Hinglish fallback)
+        speakWithLocalAndroidTts(cleaned)
+    }
+
+    private fun playNeuralAudio(audio: com.example.data.GeminiTtsAudio, fallbackText: String) {
+        pcmPlayer.play(
+            audio = audio,
+            speechRate = speechRate,
+            onStarted = {
+                onSpeakingChanged(true)
+                onError(null)
+            },
+            onCompleted = {
+                onSpeakingChanged(false)
+            },
+            onError = { errMsg ->
+                Log.w(TAG, "Neural AudioTrack playback failed ($errMsg); trying local Android TTS")
+                speakWithLocalAndroidTts(fallbackText)
+            }
+        )
+    }
+
+    private fun speakWithLocalAndroidTts(cleaned: String) {
+        if (!isInitialized || tts == null) {
+            pendingSpeechText = cleaned
+            if (!isInitializing) {
+                initializeTts(enginePackage = null)
+            } else {
+                postMain { onSpeakingChanged(false) }
+            }
+            return
+        }
         val engine = tts ?: return
         speakInternal(engine, cleaned, forcePhoneticFallback = false)
     }
@@ -336,13 +447,19 @@ class HindiTextToSpeechManager(
         forcePhoneticFallback: Boolean
     ) {
         try {
+            // Ensure audio routes to media speaker instead of stuck earpiece/call mode
+            runCatching {
+                audioManager?.let { am ->
+                    if (am.mode != AudioManager.MODE_NORMAL) {
+                        am.mode = AudioManager.MODE_NORMAL
+                    }
+                }
+            }
             val currentVolume = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: -1
             if (currentVolume == 0) {
                 postMain {
-                    onError("Phone ka Media Volume 0 (Mute) hai — awaaz sunne ke liye volume badhayein.")
+                    onError("Phone ka Media Volume 0 (Mute) hai — awaaz sunne ke liye 'आवाज़ बढ़ाएं' dabayein.")
                 }
-            } else {
-                postMain { onError(null) }
             }
 
             requestAudioFocus()
@@ -361,6 +478,7 @@ class HindiTextToSpeechManager(
                 putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
             }
 
+            localTtsStarted = false
             chunks.forEachIndexed { index, chunk ->
                 val utteranceId = "tarapur_ai_${UUID.randomUUID()}"
                 if (index == chunks.lastIndex) {
@@ -378,15 +496,17 @@ class HindiTextToSpeechManager(
                     abandonAudioFocus()
                     postMain {
                         onSpeakingChanged(false)
-                        onError("Awaaz play nahi ho payi. Kripya phone me Google Speech Services enable karein.")
+                        onError("Awaaz play nahi ho payi. Phone volume badhayein ya internet check karein.")
                     }
                     return
                 }
             }
+            scheduleLocalStartWatchdog(engine, cleaned, forcePhoneticFallback)
             scheduleSpeakingWatchdog(speakableText.length)
             postMain { onSpeakingChanged(true) }
         } catch (e: Throwable) {
             Log.e(TAG, "Exception while speaking TTS", e)
+            cancelLocalStartWatchdog()
             cancelSpeakingWatchdog()
             abandonAudioFocus()
             postMain {
@@ -394,6 +514,34 @@ class HindiTextToSpeechManager(
                 onError("Awaaz bolne me takniki samasya aayi.")
             }
         }
+    }
+
+    private fun scheduleLocalStartWatchdog(
+        engine: TextToSpeech,
+        cleaned: String,
+        alreadyPhonetic: Boolean
+    ) {
+        cancelLocalStartWatchdog()
+        val runnable = Runnable {
+            if (!isDestroyed && !localTtsStarted) {
+                Log.w(TAG, "Local TTS did not fire onStart within ${LOCAL_START_TIMEOUT_MS}ms")
+                if (!alreadyPhonetic) {
+                    selectFallbackLanguage(engine, Locale("en", "IN"))
+                    speakInternal(engine, cleaned, forcePhoneticFallback = true)
+                } else {
+                    abandonAudioFocus()
+                    onSpeakingChanged(false)
+                    onError("Is phone par Hindi TTS awaaz uplabdh nahi hai. Google Speech Services enable karein ya internet on rakhein.")
+                }
+            }
+        }
+        localStartWatchdog = runnable
+        mainHandler.postDelayed(runnable, LOCAL_START_TIMEOUT_MS)
+    }
+
+    private fun cancelLocalStartWatchdog() {
+        localStartWatchdog?.let { mainHandler.removeCallbacks(it) }
+        localStartWatchdog = null
     }
 
     private fun scheduleSpeakingWatchdog(charCount: Int) {
@@ -415,6 +563,10 @@ class HindiTextToSpeechManager(
     }
 
     fun stop() {
+        neuralTtsJob?.cancel()
+        neuralTtsJob = null
+        pcmPlayer.stop()
+        cancelLocalStartWatchdog()
         cancelSpeakingWatchdog()
         pendingSpeechText = null
         activeUtteranceId = null
@@ -430,6 +582,11 @@ class HindiTextToSpeechManager(
 
     fun destroy() {
         isDestroyed = true
+        neuralTtsJob?.cancel()
+        neuralTtsJob = null
+        managerScope.cancel()
+        pcmPlayer.destroy()
+        cancelLocalStartWatchdog()
         cancelSpeakingWatchdog()
         pendingSpeechText = null
         activeUtteranceId = null
@@ -490,6 +647,9 @@ class HindiTextToSpeechManager(
     private fun sanitizeForSpeech(text: String): String {
         return text
             .replace(Regex("https?://\\S+"), "")
+            .replace("₹0", "मुफ्त")
+            .replace("₹", "रुपये ")
+            .replace("+91", "")
             .replace(Regex("[*_`#~•|]+"), " ")
             .replace("\n", ". ")
             .replace(Regex("\\s+"), " ")
@@ -588,6 +748,8 @@ class HindiTextToSpeechManager(
     private companion object {
         const val TAG = "HindiTextToSpeech"
         const val GOOGLE_TTS_PACKAGE = "com.google.android.tts"
+        const val LOCAL_START_TIMEOUT_MS = 1_500L
+        const val NEURAL_COOLDOWN_MS = 30_000L
 
         val DEVANAGARI_CONSONANTS = mapOf(
             'क' to "k", 'ख' to "kh", 'ग' to "g", 'घ' to "gh", 'ङ' to "ng",

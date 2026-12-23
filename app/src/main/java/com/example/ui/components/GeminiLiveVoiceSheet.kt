@@ -110,10 +110,11 @@ private data class VoiceConversationTurn(
 )
 
 private val QUICK_VOICE_PROMPTS = listOf(
-    "आज की बिहार सरकारी भर्ती बताओ",
-    "मुंगेर विश्वविद्यालय परीक्षा नोटिस क्या है?",
-    "तारापुर अस्पताल व एम्बुलेंस नंबर बताओ",
-    "दाखिल-खारिज और जाति प्रमाण पत्र कैसे बनेगा?"
+    "एम्बुलेंस और अस्पताल का नंबर बताओ",
+    "बिजली कटी है कहाँ शिकायत करें?",
+    "राशन कार्ड व डीलर शिकायत कैसे करें?",
+    "जाति, आय, निवास कैसे बनेगा?",
+    "दाखिल-खारिज कैसे चेक करें?"
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -145,7 +146,10 @@ fun GeminiLiveVoiceSheet(
         )
     }
 
-    var liveState by remember { mutableStateOf(LiveVoiceConnectionState.IDLE) }
+    // Default to Fast Hindi Voice + TTS mode (instant listening, 1-2s AI replies, reliable speaker output on all phones).
+    // Users can optionally switch to real-time Gemini Live Audio WebSocket.
+    var useRealtimeLiveBeta by remember { mutableStateOf(false) }
+    var liveState by remember { mutableStateOf(LiveVoiceConnectionState.FALLBACK_SPEECH_TTS) }
     var isLiveAiSpeaking by remember { mutableStateOf(false) }
     var isThinkingFallback by remember { mutableStateOf(false) }
     var statusNotice by remember { mutableStateOf<String?>(null) }
@@ -195,8 +199,13 @@ fun GeminiLiveVoiceSheet(
             },
             onAiSpeakingChanged = { speaking -> isLiveAiSpeaking = speaking },
             onFallbackToSpeechTts = { reason ->
+                useRealtimeLiveBeta = false
                 statusNotice = reason
-            }
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    speechViewModel.startListeningWithPermissionGranted()
+                }
+            },
+            context = context
         )
     }
 
@@ -228,7 +237,8 @@ fun GeminiLiveVoiceSheet(
                 query = cleaned,
                 applicantName = applicantName,
                 mobileNumber = mobileNumber,
-                wardOrVillage = wardOrVillage
+                wardOrVillage = wardOrVillage,
+                preferFastVoice = true
             )
             isThinkingFallback = false
             result.onSuccess { ans ->
@@ -270,13 +280,13 @@ fun GeminiLiveVoiceSheet(
         hasMicPermission = granted
         if (granted) {
             statusNotice = null
-            if (liveState == LiveVoiceConnectionState.IDLE) {
+            if (useRealtimeLiveBeta) {
                 liveClient.startLiveSession()
             } else {
                 speechViewModel.startListeningWithPermissionGranted()
             }
         } else {
-            statusNotice = "Microphone permission deny hui. Google Mic Popup ya quick Hindi buttons se baat karein."
+            statusNotice = "Microphone permission deny hui. 'Google Mic' ya neeche ke quick Hindi buttons se poochhein."
             speechViewModel.onMicPermissionDenied()
         }
     }
@@ -327,10 +337,11 @@ fun GeminiLiveVoiceSheet(
             return
         }
 
-        if (liveState == LiveVoiceConnectionState.FALLBACK_SPEECH_TTS) {
-            speechViewModel.startListeningWithPermissionGranted()
-        } else {
+        statusNotice = null
+        if (useRealtimeLiveBeta) {
             liveClient.startLiveSession()
+        } else {
+            speechViewModel.startListeningWithPermissionGranted()
         }
     }
 
@@ -399,11 +410,11 @@ fun GeminiLiveVoiceSheet(
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
-                            text = when (liveState) {
-                                LiveVoiceConnectionState.CONNECTED_LIVE -> "Gemini Live API Connected • Real-Time Audio"
-                                LiveVoiceConnectionState.CONNECTING -> "Gemini Live से जुड़ रहा है..."
-                                LiveVoiceConnectionState.FALLBACK_SPEECH_TTS -> "Hindi Voice (hi-IN) + Speech TTS Active"
-                                LiveVoiceConnectionState.IDLE -> "Gemini Live Audio + Hindi Speech/TTS"
+                            text = when {
+                                liveState == LiveVoiceConnectionState.CONNECTED_LIVE -> "Live Audio Connected • Real-Time"
+                                liveState == LiveVoiceConnectionState.CONNECTING -> "Live Audio से जुड़ रहा है..."
+                                useRealtimeLiveBeta -> "Live Audio Mode (Beta)"
+                                else -> "Fast Hindi Voice • तुरंत सुने और बोले"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = BrightLimeGreen,
@@ -430,8 +441,82 @@ fun GeminiLiveVoiceSheet(
                 }
             }
 
-            // Emulator / Low Volume / Mic Permission Helper Banner
-            if (isEmulator || volumePercent < 30 || !hasMicPermission || statusNotice != null) {
+            // Simple Mode Switcher (Fast Reliable Voice vs Live Audio Beta)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    color = if (!useRealtimeLiveBeta) BrightLimeGreen else ForestCardDark,
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(50))
+                        .border(1.dp, BrightLimeGreen.copy(alpha = 0.6f), RoundedCornerShape(50))
+                        .clickable {
+                            useRealtimeLiveBeta = false
+                            liveClient.stopSession()
+                            liveState = LiveVoiceConnectionState.FALLBACK_SPEECH_TTS
+                            statusNotice = null
+                        }
+                        .testTag("live_voice_mode_fast")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "⚡ Fast Hindi Voice",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (!useRealtimeLiveBeta) DeepForestGreen else PureWhite,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1
+                        )
+                    }
+                }
+                Surface(
+                    color = if (useRealtimeLiveBeta) BrightLimeGreen else ForestCardDark,
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(50))
+                        .border(1.dp, BrightLimeGreen.copy(alpha = 0.6f), RoundedCornerShape(50))
+                        .clickable {
+                            useRealtimeLiveBeta = true
+                            speechViewModel.stopListening(deliverPartial = false)
+                            statusNotice = null
+                            if (hasMicPermission) {
+                                liveClient.startLiveSession()
+                            } else {
+                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        }
+                        .testTag("live_voice_mode_beta")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "Live Audio (Beta)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (useRealtimeLiveBeta) DeepForestGreen else PureWhite,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            // Emulator / Low Volume / Mic Permission / Speech Error Helper Banner
+            val bannerMessage = statusNotice
+                ?: speechState.voiceError
+                ?: speechState.ttsError
+                ?: if (volumePercent < 30) {
+                    "Media Volume कम है ($volumePercent%)। साफ हिंदी आवाज़ सुनने के लिए 'आवाज़ बढ़ाएं' दबाएं।"
+                } else if (!hasMicPermission) {
+                    "बोलकर बात करने के लिए Microphone permission दें।"
+                } else if (isEmulator) {
+                    "Tip: Emulator में माइक न चले तो 'Google Mic' या नीचे के 1-Tap Hindi सवाल दबाएं।"
+                } else null
+
+            if (bannerMessage != null) {
                 Surface(
                     color = ForestCardDark,
                     shape = RoundedCornerShape(16.dp),
@@ -455,17 +540,7 @@ fun GeminiLiveVoiceSheet(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = buildString {
-                                    if (statusNotice != null) {
-                                        append(statusNotice)
-                                    } else if (volumePercent < 30) {
-                                        append("Media Volume कम है ($volumePercent%)। साफ हिंदी आवाज़ सुनने के लिए वॉल्यूम बढ़ाएं।")
-                                    } else if (!hasMicPermission) {
-                                        append("बोलकर बात करने के लिए Microphone permission दें।")
-                                    } else if (isEmulator) {
-                                        append("Emulator Tip: अगर माइक काम न करे तो नीचे के 1-Tap Hindi सवाल दबाएं या 'Test आवाज़' से स्पीकर चेक करें।")
-                                    }
-                                },
+                                text = bannerMessage,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color(0xFFFFE0B2)
                             )
@@ -670,6 +745,64 @@ fun GeminiLiveVoiceSheet(
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
+                        } else if (speechState.canUseSystemVoiceDialog) {
+                            OutlinedButton(
+                                onClick = { speechViewModel.requestSystemVoiceDialogFallback() },
+                                border = BorderStroke(1.dp, PureWhite.copy(alpha = 0.55f)),
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp),
+                                modifier = Modifier
+                                    .height(52.dp)
+                                    .testTag("live_voice_always_google_mic_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Mic,
+                                    contentDescription = "Google Mic Popup",
+                                    tint = BrightLimeGreen,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "Google Mic",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = PureWhite,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+
+                    // Always-visible 1-tap speaker boost & voice test action
+                    Surface(
+                        color = ForestCardDark,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .border(1.dp, BrightLimeGreen.copy(alpha = 0.4f), RoundedCornerShape(50))
+                            .clip(RoundedCornerShape(50))
+                            .clickable {
+                                volumePercent = GeminiLiveVoiceClient.boostMediaVolume(context)
+                                speechViewModel.speakText("नमस्ते, मैं AI तारापुर सहायक हूँ। मेरी आवाज़ अब बिल्कुल साफ सुनाई दे रही है।")
+                            }
+                            .testTag("live_voice_always_test_speaker_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                                contentDescription = "Test AI Hindi Voice",
+                                tint = BrightLimeGreen,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "आवाज़ टेस्ट करें (Volume $volumePercent%)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = BrightLimeGreen,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 }
@@ -694,18 +827,23 @@ fun GeminiLiveVoiceSheet(
                             color = ForestCardDark,
                             shape = RoundedCornerShape(50),
                             modifier = Modifier
+                                .heightIn(min = 48.dp)
                                 .border(1.dp, BrightLimeGreen.copy(alpha = 0.4f), RoundedCornerShape(50))
                                 .clip(RoundedCornerShape(50))
                                 .clickable { askViaHindiSpeechTts(prompt) }
                                 .testTag("live_voice_quick_prompt_$idx")
                         ) {
-                            Text(
-                                text = prompt,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = PureWhite,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = prompt,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = PureWhite,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                 }
@@ -755,16 +893,15 @@ fun GeminiLiveVoiceSheet(
                                     )
                                 }
                                 if (!turn.isUser) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                         IconButton(
-                                            onClick = { speechViewModel.speakText(turn.text) },
-                                            modifier = Modifier.size(36.dp)
+                                            onClick = { speechViewModel.speakText(turn.text) }
                                         ) {
                                             Icon(
                                                 imageVector = Icons.AutoMirrored.Filled.VolumeUp,
                                                 contentDescription = "Replay voice",
                                                 tint = colors.headingAccent,
-                                                modifier = Modifier.size(17.dp)
+                                                modifier = Modifier.size(20.dp)
                                             )
                                         }
                                         IconButton(
@@ -774,14 +911,13 @@ fun GeminiLiveVoiceSheet(
                                                     cm?.setPrimaryClip(ClipData.newPlainText("AI Reply", turn.text))
                                                 }
                                                 onShowMessage("जवाब कॉपी हो गया!")
-                                            },
-                                            modifier = Modifier.size(36.dp)
+                                            }
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Filled.ContentCopy,
                                                 contentDescription = "Copy reply",
                                                 tint = colors.inkSecondary,
-                                                modifier = Modifier.size(16.dp)
+                                                modifier = Modifier.size(18.dp)
                                             )
                                         }
                                     }

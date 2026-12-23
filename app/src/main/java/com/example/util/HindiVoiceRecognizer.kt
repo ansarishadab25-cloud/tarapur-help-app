@@ -35,6 +35,7 @@ class HindiVoiceRecognizer(
     private var deliveredFinalForSession = false
     private var needsRecreate = false
     private var consecutiveNoAudioFailures = 0
+    private var triedLocaleFallbackThisSession = false
     private var languageTag: String = "hi-IN"
     private var readyWatchdog: Runnable? = null
 
@@ -98,6 +99,7 @@ class HindiVoiceRecognizer(
                 lastPartialText = ""
                 deliveredFinalForSession = false
                 isReadyForSpeech = false
+                triedLocaleFallbackThisSession = false
 
                 val intent = buildRecognitionIntent(
                     callingPackage = appContext.packageName,
@@ -270,6 +272,37 @@ class HindiVoiceRecognizer(
 
             needsRecreate = true
 
+            // If hi-IN isn't available locally, retry once silently with en-IN before popup fallback
+            if ((error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
+                    error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) &&
+                !triedLocaleFallbackThisSession &&
+                !languageTag.equals("en-IN", ignoreCase = true)
+            ) {
+                triedLocaleFallbackThisSession = true
+                Log.w(TAG, "Voice locale $languageTag unavailable (error=$error); retrying with en-IN")
+                runOnMain {
+                    try {
+                        destroyInternal()
+                        speechRecognizer = createRecognizerInstance().apply {
+                            setRecognitionListener(createListener())
+                        }
+                        val fallbackIntent = buildRecognitionIntent(
+                            callingPackage = appContext.packageName,
+                            languageTag = "en-IN"
+                        )
+                        isCurrentlyListening = true
+                        onListeningChanged(true)
+                        scheduleReadyWatchdog()
+                        speechRecognizer?.startListening(fallbackIntent)
+                    } catch (_: Throwable) {
+                        if (onFallbackToSystemDialog != null && canLaunchSystemVoiceDialog(context)) {
+                            onFallbackToSystemDialog.invoke()
+                        }
+                    }
+                }
+                return
+            }
+
             val shouldOfferSystemFallback = error == SpeechRecognizer.ERROR_CLIENT ||
                 error == SpeechRecognizer.ERROR_SERVER ||
                 error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
@@ -361,7 +394,7 @@ class HindiVoiceRecognizer(
 
     companion object {
         private const val TAG = "HindiVoiceRecognizer"
-        private const val READY_TIMEOUT_MS = 3_500L
+        private const val READY_TIMEOUT_MS = 5_000L
 
         fun buildRecognitionIntent(
             callingPackage: String,
@@ -377,13 +410,12 @@ class HindiVoiceRecognizer(
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, callingPackage)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, resolvedTag)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, resolvedTag)
-            putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, true)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
             putExtra(RecognizerIntent.EXTRA_PROMPT, promptHindi)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 5000L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1200L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1100L)
         }
 
         fun canLaunchSystemVoiceDialog(context: Context): Boolean {

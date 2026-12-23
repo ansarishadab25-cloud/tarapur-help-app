@@ -1,5 +1,8 @@
 package com.example.data
 
+import android.content.Context
+import android.content.SharedPreferences
+import android.util.Base64
 import android.util.Log
 import com.example.BuildConfig
 import kotlinx.coroutines.CancellationException
@@ -7,16 +10,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import okhttp3.ConnectionPool
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.io.OutputStreamWriter
-import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
-import java.net.URL
 import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
+import java.util.concurrent.TimeUnit
 
 internal class MissingGeminiApiKeyException(message: String) : IllegalStateException(message)
 
@@ -45,24 +48,74 @@ data class GeminiGroundedResponse(
     val usedGoogleSearch: Boolean
 )
 
+data class GeminiTtsAudio(
+    val pcmBytes: ByteArray,
+    val sampleRateHz: Int,
+    val modelUsed: String
+)
+
 internal object GeminiRestClient {
     private const val TAG = "GeminiRestClient"
+    private const val PREFS_NAME = "gemini_model_cache"
+    private const val KEY_LAST_WORKING_MODEL = "last_working_model"
+    private const val KEY_LAST_WORKING_TS = "last_working_ts"
+    private const val KEY_LAST_WORKING_TTS_MODEL = "last_working_tts_model"
+    private const val KEY_LAST_WORKING_TTS_TS = "last_working_tts_ts"
+    private const val LAST_WORKING_TTL_MS = 24 * 60 * 60 * 1000L
+
     private const val BASE_MODELS_URL =
         "https://generativelanguage.googleapis.com/v1beta/models"
-    private const val CONNECT_TIMEOUT_MS = 6_000
-    private const val READ_TIMEOUT_MS = 12_000
-    private const val DISCOVERY_TIMEOUT_MS = 4_000
-    private const val REQUEST_TIMEOUT_MS = 28_000L
-    private const val DEFAULT_MAX_OUTPUT_TOKENS = 2048
-    private const val DISCOVERY_CACHE_TTL_MS = 10 * 60 * 1000L
+    private const val CONNECT_TIMEOUT_SEC = 4L
+    private const val READ_TIMEOUT_SEC = 8L
+    private const val GROUNDED_READ_TIMEOUT_SEC = 11L
+    private const val DISCOVERY_TIMEOUT_SEC = 3L
+    private const val JSON_REQUEST_TIMEOUT_MS = 14_000L
+    private const val GROUNDED_REQUEST_TIMEOUT_MS = 18_000L
+    private const val DEFAULT_MAX_OUTPUT_TOKENS = 1024
+    private const val DISCOVERY_CACHE_TTL_MS = 15 * 60 * 1000L
 
-    // Ordered from fastest low-latency Gemini models to fallback flash models.
+    private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+
+    private val sharedClient: OkHttpClient = OkHttpClient.Builder()
+        .connectionPool(ConnectionPool(4, 2, TimeUnit.MINUTES))
+        .connectTimeout(CONNECT_TIMEOUT_SEC, TimeUnit.SECONDS)
+        .readTimeout(READ_TIMEOUT_SEC, TimeUnit.SECONDS)
+        .writeTimeout(CONNECT_TIMEOUT_SEC, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .build()
+
+    private val groundedClient: OkHttpClient = sharedClient.newBuilder()
+        .readTimeout(GROUNDED_READ_TIMEOUT_SEC, TimeUnit.SECONDS)
+        .build()
+
+    private val discoveryClient: OkHttpClient = sharedClient.newBuilder()
+        .connectTimeout(DISCOVERY_TIMEOUT_SEC, TimeUnit.SECONDS)
+        .readTimeout(DISCOVERY_TIMEOUT_SEC, TimeUnit.SECONDS)
+        .build()
+
+    private const val TTS_READ_TIMEOUT_SEC = 10L
+    private const val TTS_REQUEST_TIMEOUT_MS = 12_000L
+
+    private val ttsClient: OkHttpClient = sharedClient.newBuilder()
+        .readTimeout(TTS_READ_TIMEOUT_SEC, TimeUnit.SECONDS)
+        .build()
+
+    // Ordered from fastest widely-available Flash-Lite/Flash models to newer previews.
     private val DEFAULT_MODEL_CANDIDATES: List<String> = listOf(
-        "gemini-3.5-flash-lite",
-        "gemini-3.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.5-flash",
         "gemini-flash-lite-latest",
         "gemini-flash-latest",
-        "gemini-3-flash-preview"
+        "gemini-3.5-flash-lite",
+        "gemini-3.5-flash"
+    )
+
+    // Ordered from newest/fastest production Gemini TTS models to preview fallback.
+    private val DEFAULT_TTS_MODEL_CANDIDATES: List<String> = listOf(
+        "gemini-3.8-flash-lite-tts",
+        "gemini-3.8-flash-tts",
+        "gemini-2.5-flash-preview-tts",
+        "gemini-2.5-pro-preview-tts"
     )
 
     private val TRANSIENT_HTTP_CODES = setOf(429, 500, 502, 503, 504)
@@ -90,7 +143,22 @@ internal object GeminiRestClient {
     )
 
     @Volatile
+    private var prefs: SharedPreferences? = null
+
+    @Volatile
     private var lastWorkingModel: String? = null
+
+    @Volatile
+    private var lastWorkingTtsModel: String? = null
+
+    @Volatile
+    private var discoveredTtsModelsCache: List<String> = emptyList()
+
+    @Volatile
+    private var lastTtsDiscoveryTs: Long = 0L
+
+    private val sessionUnavailableTtsModels: MutableSet<String> =
+        java.util.Collections.synchronizedSet(mutableSetOf())
 
     @Volatile
     private var discoveredModelsCache: List<String> = emptyList()
@@ -106,6 +174,60 @@ internal object GeminiRestClient {
 
     private val sessionNoThinkingConfigModels: MutableSet<String> =
         java.util.Collections.synchronizedSet(mutableSetOf())
+
+    fun init(context: Context) {
+        val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs = sp
+        val now = System.currentTimeMillis()
+        val savedModel = sp.getString(KEY_LAST_WORKING_MODEL, null)?.trim()
+        val savedTs = sp.getLong(KEY_LAST_WORKING_TS, 0L)
+        if (!savedModel.isNullOrBlank() && (now - savedTs) < LAST_WORKING_TTL_MS) {
+            lastWorkingModel = savedModel
+        }
+        val savedTtsModel = sp.getString(KEY_LAST_WORKING_TTS_MODEL, null)?.trim()
+        val savedTtsTs = sp.getLong(KEY_LAST_WORKING_TTS_TS, 0L)
+        if (!savedTtsModel.isNullOrBlank() && (now - savedTtsTs) < LAST_WORKING_TTL_MS) {
+            lastWorkingTtsModel = savedTtsModel
+        }
+    }
+
+    private fun recordWorkingTtsModel(model: String) {
+        if (lastWorkingTtsModel == model) return
+        lastWorkingTtsModel = model
+        runCatching {
+            prefs?.edit()
+                ?.putString(KEY_LAST_WORKING_TTS_MODEL, model)
+                ?.putLong(KEY_LAST_WORKING_TTS_TS, System.currentTimeMillis())
+                ?.apply()
+        }
+    }
+
+    private fun clearWorkingTtsModelIfMatches(model: String) {
+        if (lastWorkingTtsModel != model) return
+        lastWorkingTtsModel = null
+        runCatching {
+            prefs?.edit()?.remove(KEY_LAST_WORKING_TTS_MODEL)?.apply()
+        }
+    }
+
+    private fun recordWorkingModel(model: String) {
+        if (lastWorkingModel == model) return
+        lastWorkingModel = model
+        runCatching {
+            prefs?.edit()
+                ?.putString(KEY_LAST_WORKING_MODEL, model)
+                ?.putLong(KEY_LAST_WORKING_TS, System.currentTimeMillis())
+                ?.apply()
+        }
+    }
+
+    private fun clearWorkingModelIfMatches(model: String) {
+        if (lastWorkingModel != model) return
+        lastWorkingModel = null
+        runCatching {
+            prefs?.edit()?.remove(KEY_LAST_WORKING_MODEL)?.apply()
+        }
+    }
 
     private fun readSafeApiKey(): String {
         return runCatching { (BuildConfig.GEMINI_API_KEY as? String).orEmpty().trim() }.getOrDefault("")
@@ -192,7 +314,7 @@ internal object GeminiRestClient {
 
     private fun supportsZeroThinkingBudget(model: String): Boolean {
         val lower = model.lowercase()
-        return "2.5-flash" in lower &&
+        return ("flash" in lower || "lite" in lower) &&
             "pro" !in lower &&
             model !in sessionNoThinkingConfigModels
     }
@@ -203,14 +325,14 @@ internal object GeminiRestClient {
         maxOutputTokens: Int = DEFAULT_MAX_OUTPUT_TOKENS
     ): String = withContext(Dispatchers.IO) {
         val apiKey = resolveApiKey()
-        withTimeout(REQUEST_TIMEOUT_MS) {
+        withTimeout(JSON_REQUEST_TIMEOUT_MS) {
             val triedInPass = mutableSetOf<String>()
             val busyModels = mutableListOf<String>()
             var lastTransientError: Throwable? = null
             var lastError: Throwable? = null
             var discoveryAttemptedThisCall = false
 
-            // Pass 1: Walk known + cached models; dynamically discover live models on first failure.
+            // Pass 1: Walk cached working model + known fast flash models; discover live models on first miss.
             val queue = buildCandidateOrder().toMutableList()
             var index = 0
             while (index < queue.size) {
@@ -227,21 +349,21 @@ internal object GeminiRestClient {
                         temperature = temperature,
                         maxOutputTokens = maxOutputTokens
                     )
-                    lastWorkingModel = model
+                    recordWorkingModel(model)
                     return@withTimeout result
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: GeminiEmptyResponseException) {
                     lastError = e
                     busyModels.add(model)
-                    if (lastWorkingModel == model) lastWorkingModel = null
+                    clearWorkingModelIfMatches(model)
                     Log.w(TAG, "Empty/invalid response from $model (finishReason=${e.finishReason}): ${e.message}; rotating model.")
                     if (!discoveryAttemptedThisCall) {
                         discoveryAttemptedThisCall = true
                         discoverAndEnqueueLiveModels(apiKey, triedInPass, queue, index)
                     }
                     if (index < queue.size) {
-                        delay(50L)
+                        delay(30L)
                     }
                 } catch (e: GeminiRestException) {
                     lastError = e
@@ -255,12 +377,12 @@ internal object GeminiRestClient {
 
                     if (isModelMissing) {
                         sessionUnavailableModels.add(model)
-                        if (lastWorkingModel == model) lastWorkingModel = null
+                        clearWorkingModelIfMatches(model)
                         Log.w(TAG, "Model $model incompatible or unavailable (HTTP ${e.httpCode}); skipping.")
                     } else if (isTransientRestError(e)) {
                         lastTransientError = e
                         busyModels.add(model)
-                        if (lastWorkingModel == model) lastWorkingModel = null
+                        clearWorkingModelIfMatches(model)
                         Log.w(
                             TAG,
                             "Transient error (HTTP ${e.httpCode}, status=${e.apiStatus ?: "UNKNOWN"}) on $model; rotating model."
@@ -275,23 +397,23 @@ internal object GeminiRestClient {
                     }
 
                     if (index < queue.size) {
-                        delay(50L)
+                        delay(30L)
                     }
                 } catch (e: SocketTimeoutException) {
                     lastError = e
                     lastTransientError = e
                     busyModels.add(model)
-                    if (lastWorkingModel == model) lastWorkingModel = null
+                    clearWorkingModelIfMatches(model)
                     Log.w(TAG, "Socket timeout on $model; rotating to next model.")
                     if (index < queue.size) {
-                        delay(50L)
+                        delay(30L)
                     }
                 }
             }
 
             // Pass 2: One quick retry on top busy model in case of brief spike.
             for (retryModel in busyModels.distinct().take(1)) {
-                delay(400L)
+                delay(200L)
                 try {
                     val result = executeWithFallback(
                         model = retryModel,
@@ -300,7 +422,7 @@ internal object GeminiRestClient {
                         temperature = temperature,
                         maxOutputTokens = maxOutputTokens
                     )
-                    lastWorkingModel = retryModel
+                    recordWorkingModel(retryModel)
                     return@withTimeout result
                 } catch (e: CancellationException) {
                     throw e
@@ -333,17 +455,18 @@ internal object GeminiRestClient {
     suspend fun generateGroundedText(
         prompt: String,
         temperature: Double = 0.25,
-        maxOutputTokens: Int = 1024
+        maxOutputTokens: Int = 768
     ): GeminiGroundedResponse = withContext(Dispatchers.IO) {
         val apiKey = resolveApiKey()
-        withTimeout(REQUEST_TIMEOUT_MS) {
+        withTimeout(GROUNDED_REQUEST_TIMEOUT_MS) {
             val groundedQueue = LinkedHashSet<String>().apply {
+                lastWorkingModel?.let { if (it !in sessionUnavailableModels) add(it) }
                 listOf(
-                    "gemini-3.5-flash",
-                    "gemini-3.5-flash-lite",
+                    "gemini-2.5-flash",
+                    "gemini-2.5-flash-lite",
                     "gemini-flash-latest",
                     "gemini-flash-lite-latest",
-                    "gemini-3-flash-preview"
+                    "gemini-3.5-flash"
                 ).forEach { if (it !in sessionUnavailableModels) add(it) }
                 discoveredModelsCache.forEach { if (it !in sessionUnavailableModels) add(it) }
             }.toMutableList()
@@ -365,24 +488,42 @@ internal object GeminiRestClient {
                         prompt = prompt,
                         temperature = temperature,
                         maxOutputTokens = maxOutputTokens,
-                        enableGoogleSearch = true
+                        enableGoogleSearch = true,
+                        disableThinking = supportsZeroThinkingBudget(model)
                     )
-                    lastWorkingModel = model
+                    recordWorkingModel(model)
                     return@withTimeout result
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: GeminiRestException) {
                     lastError = e
                     if (isApiKeyOrAuthError(e)) throw e
+                    if (isThinkingConfigUnsupportedError(e)) {
+                        sessionNoThinkingConfigModels.add(model)
+                        try {
+                            val result = executeGroundedGenerateContent(
+                                model = model,
+                                apiKey = apiKey,
+                                prompt = prompt,
+                                temperature = temperature,
+                                maxOutputTokens = maxOutputTokens,
+                                enableGoogleSearch = true,
+                                disableThinking = false
+                            )
+                            recordWorkingModel(model)
+                            return@withTimeout result
+                        } catch (_: Exception) {
+                            // Continue below
+                        }
+                    }
                     val isModelMissing = e.httpCode == 404 ||
                         e.apiStatus.equals("NOT_FOUND", ignoreCase = true)
                     if (isModelMissing) {
                         sessionUnavailableModels.add(model)
-                        if (lastWorkingModel == model) lastWorkingModel = null
+                        clearWorkingModelIfMatches(model)
                     }
                     Log.w(TAG, "Grounded search failed on $model (HTTP ${e.httpCode}): ${e.message}")
-                    if (e.httpCode == 400) {
-                        // Try once without google_search tool if model rejects search tool
+                    if (e.httpCode == 400 && !isThinkingConfigUnsupportedError(e)) {
                         try {
                             return@withTimeout executeGroundedGenerateContent(
                                 model = model,
@@ -390,7 +531,8 @@ internal object GeminiRestClient {
                                 prompt = prompt,
                                 temperature = temperature,
                                 maxOutputTokens = maxOutputTokens,
-                                enableGoogleSearch = false
+                                enableGoogleSearch = false,
+                                disableThinking = false
                             )
                         } catch (_: Exception) {
                             // Continue to next model
@@ -400,11 +542,11 @@ internal object GeminiRestClient {
                         discoveryAttempted = true
                         discoverAndEnqueueLiveModels(apiKey, tried, groundedQueue, index)
                     }
-                    delay(80L)
+                    delay(40L)
                 } catch (e: Exception) {
                     lastError = e
                     Log.w(TAG, "Grounded search error on $model: ${e.message}")
-                    delay(80L)
+                    delay(40L)
                 }
             }
             val finalError = lastError ?: IllegalStateException("Google Search Grounding se jawab nahi mil paya.")
@@ -419,20 +561,11 @@ internal object GeminiRestClient {
         prompt: String,
         temperature: Double,
         maxOutputTokens: Int,
-        enableGoogleSearch: Boolean
+        enableGoogleSearch: Boolean,
+        disableThinking: Boolean = false
     ): GeminiGroundedResponse {
         val encodedKey = URLEncoder.encode(apiKey, "UTF-8")
-        val endpoint = "$BASE_MODELS_URL/$model:generateContent"
-        val url = URL("$endpoint?key=$encodedKey")
-        val connection = (url.openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = 16_000
-            doInput = true
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-            setRequestProperty("Accept", "application/json")
-        }
+        val endpoint = "$BASE_MODELS_URL/$model:generateContent?key=$encodedKey"
 
         val safetySettings = JSONArray().apply {
             listOf(
@@ -450,7 +583,7 @@ internal object GeminiRestClient {
             }
         }
 
-        val requestBody = JSONObject().apply {
+        val requestBodyJson = JSONObject().apply {
             put(
                 "contents",
                 JSONArray().put(
@@ -476,23 +609,24 @@ internal object GeminiRestClient {
                 JSONObject().apply {
                     put("temperature", temperature)
                     put("maxOutputTokens", maxOutputTokens)
+                    if (disableThinking) {
+                        put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+                    }
                 }
             )
         }.toString()
 
-        try {
-            OutputStreamWriter(connection.outputStream, StandardCharsets.UTF_8).use { writer ->
-                writer.write(requestBody)
-                writer.flush()
-            }
+        val request = Request.Builder()
+            .url(endpoint)
+            .post(requestBodyJson.toRequestBody(JSON_MEDIA_TYPE))
+            .header("Accept", "application/json")
+            .build()
 
-            val statusCode = connection.responseCode
-            val stream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
-            val responseBody = stream?.use { input ->
-                BufferedReader(InputStreamReader(input, StandardCharsets.UTF_8)).readText()
-            }.orEmpty()
+        groundedClient.newCall(request).execute().use { response ->
+            val statusCode = response.code
+            val responseBody = response.body?.string().orEmpty()
 
-            if (statusCode !in 200..299) {
+            if (!response.isSuccessful) {
                 val (apiStatus, apiMessage) = parseErrorDetails(responseBody)
                 val safeMessage = apiMessage.replace(apiKey, "***")
                 throw GeminiRestException(
@@ -534,8 +668,6 @@ internal object GeminiRestClient {
                 searchQueries = searchQueries,
                 usedGoogleSearch = enableGoogleSearch && (parsedSources.isNotEmpty() || searchQueries.isNotEmpty())
             )
-        } finally {
-            connection.disconnect()
         }
     }
 
@@ -665,23 +797,20 @@ internal object GeminiRestClient {
         }
 
         val encodedKey = URLEncoder.encode(apiKey, "UTF-8")
-        val url = URL("$BASE_MODELS_URL?pageSize=100&key=$encodedKey")
-        val connection = (url.openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = DISCOVERY_TIMEOUT_MS
-            readTimeout = DISCOVERY_TIMEOUT_MS
-            setRequestProperty("Accept", "application/json")
-        }
+        val request = Request.Builder()
+            .url("$BASE_MODELS_URL?pageSize=100&key=$encodedKey")
+            .get()
+            .header("Accept", "application/json")
+            .build()
 
         return try {
-            val statusCode = connection.responseCode
-            if (statusCode !in 200..299) {
-                Log.w(TAG, "Model discovery HTTP $statusCode; continuing with default list.")
-                emptyList()
-            } else {
-                val body = connection.inputStream?.use { input ->
-                    BufferedReader(InputStreamReader(input, StandardCharsets.UTF_8)).readText()
-                }.orEmpty()
+            discoveryClient.newCall(request).execute().use { response ->
+                val statusCode = response.code
+                if (!response.isSuccessful) {
+                    Log.w(TAG, "Model discovery HTTP $statusCode; continuing with default list.")
+                    return emptyList()
+                }
+                val body = response.body?.string().orEmpty()
                 val root = JSONObject(body)
                 val modelsArray = root.optJSONArray("models") ?: return emptyList()
                 val candidates = mutableListOf<String>()
@@ -709,16 +838,17 @@ internal object GeminiRestClient {
                     }
                 }
 
-                // Prioritize stable flash -> flash-lite -> pro models (newest versions first)
+                // Prioritize fastest stable flash-lite -> flash -> preview -> pro models
                 val ranked = candidates.distinct().sortedWith(
                     compareBy<String> { name ->
                         val l = name.lowercase()
                         when {
-                            "flash" in l && "lite" !in l && "exp" !in l && "preview" !in l -> 0
-                            "flash-lite" in l && "exp" !in l -> 1
-                            "flash" in l -> 2
-                            "pro" in l && "exp" !in l -> 3
-                            else -> 4
+                            "flash-lite" in l && "exp" !in l && "preview" !in l -> 0
+                            "flash" in l && "lite" !in l && "exp" !in l && "preview" !in l -> 1
+                            "flash-lite" in l && "exp" !in l -> 2
+                            "flash" in l -> 3
+                            "pro" in l && "exp" !in l -> 4
+                            else -> 5
                         }
                     }.thenByDescending { it }
                 )
@@ -733,8 +863,6 @@ internal object GeminiRestClient {
         } catch (e: Exception) {
             Log.w(TAG, "Model discovery skipped: ${e.message?.replace(apiKey, "***")}")
             emptyList()
-        } finally {
-            connection.disconnect()
         }
     }
 
@@ -748,17 +876,7 @@ internal object GeminiRestClient {
         disableThinking: Boolean = false
     ): String {
         val encodedKey = URLEncoder.encode(apiKey, "UTF-8")
-        val endpoint = "$BASE_MODELS_URL/$model:generateContent"
-        val url = URL("$endpoint?key=$encodedKey")
-        val connection = (url.openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = READ_TIMEOUT_MS
-            doInput = true
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-            setRequestProperty("Accept", "application/json")
-        }
+        val endpoint = "$BASE_MODELS_URL/$model:generateContent?key=$encodedKey"
 
         val safetySettings = JSONArray().apply {
             listOf(
@@ -776,7 +894,7 @@ internal object GeminiRestClient {
             }
         }
 
-        val requestBody = JSONObject().apply {
+        val requestBodyJson = JSONObject().apply {
             put(
                 "contents",
                 JSONArray().put(
@@ -804,24 +922,17 @@ internal object GeminiRestClient {
             )
         }.toString()
 
-        try {
-            OutputStreamWriter(connection.outputStream, StandardCharsets.UTF_8).use { writer ->
-                writer.write(requestBody)
-                writer.flush()
-            }
+        val request = Request.Builder()
+            .url(endpoint)
+            .post(requestBodyJson.toRequestBody(JSON_MEDIA_TYPE))
+            .header("Accept", "application/json")
+            .build()
 
-            val statusCode = connection.responseCode
-            val stream = if (statusCode in 200..299) {
-                connection.inputStream
-            } else {
-                connection.errorStream
-            }
+        sharedClient.newCall(request).execute().use { response ->
+            val statusCode = response.code
+            val responseBody = response.body?.string().orEmpty()
 
-            val responseBody = stream?.use { input ->
-                BufferedReader(InputStreamReader(input, StandardCharsets.UTF_8)).readText()
-            }.orEmpty()
-
-            if (statusCode !in 200..299) {
+            if (!response.isSuccessful) {
                 val (apiStatus, apiMessage) = parseErrorDetails(responseBody)
                 val safeMessage = apiMessage.replace(apiKey, "***")
                 if (statusCode == 401 || statusCode == 403) {
@@ -863,8 +974,6 @@ internal object GeminiRestClient {
                 )
             }
             return text
-        } finally {
-            connection.disconnect()
         }
     }
 
@@ -903,6 +1012,243 @@ internal object GeminiRestClient {
         } catch (_: Exception) {
             null to errorBody.take(240)
         }
+    }
+
+    /**
+     * Synthesizes natural Hindi/Indian speech using Gemini TTS models via REST (`responseModalities: ["AUDIO"]`),
+     * returning raw 16-bit mono PCM bytes + sample rate ready for Android AudioTrack playback.
+     */
+    suspend fun generateSpeechAudio(
+        text: String,
+        voiceName: String = "Kore"
+    ): GeminiTtsAudio = withContext(Dispatchers.IO) {
+        val apiKey = resolveApiKey()
+        val trimmed = text.trim().take(650)
+        if (trimmed.isBlank()) throw IllegalArgumentException("Empty TTS text")
+
+        withTimeout(TTS_REQUEST_TIMEOUT_MS) {
+            val queue = LinkedHashSet<String>().apply {
+                lastWorkingTtsModel?.let { if (it !in sessionUnavailableTtsModels) add(it) }
+                discoveredTtsModelsCache.forEach { if (it !in sessionUnavailableTtsModels) add(it) }
+                DEFAULT_TTS_MODEL_CANDIDATES.forEach { if (it !in sessionUnavailableTtsModels) add(it) }
+            }.toMutableList()
+
+            val tried = mutableSetOf<String>()
+            var discoveryAttempted = false
+            var lastError: Throwable? = null
+            var index = 0
+
+            while (index < queue.size) {
+                val model = queue[index]
+                index += 1
+                if (model in tried || model in sessionUnavailableTtsModels) continue
+                tried.add(model)
+
+                try {
+                    val audio = executeTtsGenerateContent(model, apiKey, trimmed, voiceName)
+                    recordWorkingTtsModel(model)
+                    return@withTimeout audio
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: GeminiRestException) {
+                    lastError = e
+                    if (isApiKeyOrAuthError(e)) throw e
+                    if (e.httpCode == 404 || e.apiStatus.equals("NOT_FOUND", ignoreCase = true) || e.httpCode == 400) {
+                        sessionUnavailableTtsModels.add(model)
+                        clearWorkingTtsModelIfMatches(model)
+                    }
+                    Log.w(TAG, "Gemini TTS failed on $model (HTTP ${e.httpCode}): ${e.message}")
+                    if (!discoveryAttempted) {
+                        discoveryAttempted = true
+                        val liveTts = discoverAvailableTtsModels(apiKey)
+                        var cursor = index
+                        for (m in liveTts) {
+                            if (m !in tried && m !in sessionUnavailableTtsModels && m !in queue) {
+                                queue.add(cursor, m)
+                                cursor += 1
+                            }
+                        }
+                    }
+                } catch (e: Throwable) {
+                    lastError = e
+                    Log.w(TAG, "Gemini TTS error on $model: ${e.message}")
+                }
+            }
+            throw (lastError ?: IllegalStateException("No Gemini TTS model available."))
+        }
+    }
+
+    private fun discoverAvailableTtsModels(apiKey: String): List<String> {
+        val now = System.currentTimeMillis()
+        if (discoveredTtsModelsCache.isNotEmpty() && (now - lastTtsDiscoveryTs) < DISCOVERY_CACHE_TTL_MS) {
+            return discoveredTtsModelsCache
+        }
+        val encodedKey = URLEncoder.encode(apiKey, "UTF-8")
+        val request = Request.Builder()
+            .url("$BASE_MODELS_URL?pageSize=100&key=$encodedKey")
+            .get()
+            .header("Accept", "application/json")
+            .build()
+        return try {
+            discoveryClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return emptyList()
+                val root = JSONObject(response.body?.string().orEmpty())
+                val arr = root.optJSONArray("models") ?: return emptyList()
+                val list = mutableListOf<String>()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val shortName = obj.optString("name", "").trim().removePrefix("models/")
+                    val lower = shortName.lowercase()
+                    if (!shortName.startsWith("gemini-") || "tts" !in lower) continue
+                    val methods = obj.optJSONArray("supportedGenerationMethods") ?: continue
+                    var canGen = false
+                    for (m in 0 until methods.length()) {
+                        if (methods.optString(m) == "generateContent") {
+                            canGen = true
+                            break
+                        }
+                    }
+                    if (canGen) list.add(shortName)
+                }
+                val ranked = list.distinct().sortedWith(
+                    compareBy<String> { name ->
+                        val l = name.lowercase()
+                        when {
+                            "flash-lite" in l -> 0
+                            "flash" in l -> 1
+                            else -> 2
+                        }
+                    }.thenByDescending { it }
+                )
+                if (ranked.isNotEmpty()) {
+                    discoveredTtsModelsCache = ranked
+                    lastTtsDiscoveryTs = now
+                    Log.i(TAG, "Discovered Gemini TTS models: ${ranked.joinToString()}")
+                }
+                ranked
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "TTS model discovery skipped: ${e.message?.replace(apiKey, "***")}")
+            emptyList()
+        }
+    }
+
+    private fun executeTtsGenerateContent(
+        model: String,
+        apiKey: String,
+        text: String,
+        voiceName: String
+    ): GeminiTtsAudio {
+        val encodedKey = URLEncoder.encode(apiKey, "UTF-8")
+        val endpoint = "$BASE_MODELS_URL/$model:generateContent?key=$encodedKey"
+        val bodyJson = JSONObject().apply {
+            put(
+                "contents",
+                JSONArray().put(
+                    JSONObject().put(
+                        "parts",
+                        JSONArray().put(JSONObject().put("text", text))
+                    )
+                )
+            )
+            put(
+                "generationConfig",
+                JSONObject().apply {
+                    put("responseModalities", JSONArray().put("AUDIO"))
+                    put(
+                        "speechConfig",
+                        JSONObject().put(
+                            "voiceConfig",
+                            JSONObject().put(
+                                "prebuiltVoiceConfig",
+                                JSONObject().put("voiceName", voiceName)
+                            )
+                        )
+                    )
+                }
+            )
+        }.toString()
+
+        val request = Request.Builder()
+            .url(endpoint)
+            .post(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
+            .header("Accept", "application/json")
+            .build()
+
+        ttsClient.newCall(request).execute().use { response ->
+            val responseBody = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val (apiStatus, apiMessage) = parseErrorDetails(responseBody)
+                throw GeminiRestException(
+                    httpCode = response.code,
+                    apiStatus = apiStatus,
+                    message = apiMessage.replace(apiKey, "***").ifBlank { "HTTP ${response.code}" }
+                )
+            }
+            val root = JSONObject(responseBody)
+            val parts = root.optJSONArray("candidates")
+                ?.optJSONObject(0)
+                ?.optJSONObject("content")
+                ?.optJSONArray("parts")
+                ?: throw GeminiEmptyResponseException("TTS response me audio parts nahi mile.")
+
+            for (i in 0 until parts.length()) {
+                val inlineData = parts.optJSONObject(i)?.optJSONObject("inlineData") ?: continue
+                val mime = inlineData.optString("mimeType", "")
+                val b64 = inlineData.optString("data", "")
+                if (b64.isNotBlank() && mime.startsWith("audio/", ignoreCase = true)) {
+                    val rawBytes = Base64.decode(b64, Base64.DEFAULT)
+                    val (pcm, rate) = extractPcmAndSampleRate(rawBytes, mime)
+                    if (pcm.isNotEmpty()) {
+                        return GeminiTtsAudio(
+                            pcmBytes = pcm,
+                            sampleRateHz = rate,
+                            modelUsed = model
+                        )
+                    }
+                }
+            }
+            throw GeminiEmptyResponseException("TTS response me playable PCM audio nahi mila.")
+        }
+    }
+
+    private fun extractPcmAndSampleRate(rawBytes: ByteArray, mimeType: String): Pair<ByteArray, Int> {
+        val parsedRate = Regex("rate=(\\d+)", RegexOption.IGNORE_CASE)
+            .find(mimeType)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        // If wrapped in a standard RIFF/WAV container, parse sample rate from header and strip header bytes
+        if (rawBytes.size > 44 &&
+            rawBytes[0] == 'R'.code.toByte() &&
+            rawBytes[1] == 'I'.code.toByte() &&
+            rawBytes[2] == 'F'.code.toByte() &&
+            rawBytes[3] == 'F'.code.toByte()
+        ) {
+            val wavRate = (rawBytes[24].toInt() and 0xFF) or
+                ((rawBytes[25].toInt() and 0xFF) shl 8) or
+                ((rawBytes[26].toInt() and 0xFF) shl 16) or
+                ((rawBytes[27].toInt() and 0xFF) shl 24)
+            // Find 'data' subchunk offset cleanly
+            var dataStart = 44
+            var pos = 12
+            while (pos + 8 <= rawBytes.size) {
+                val isData = rawBytes[pos] == 'd'.code.toByte() &&
+                    rawBytes[pos + 1] == 'a'.code.toByte() &&
+                    rawBytes[pos + 2] == 't'.code.toByte() &&
+                    rawBytes[pos + 3] == 'a'.code.toByte()
+                val chunkSize = (rawBytes[pos + 4].toInt() and 0xFF) or
+                    ((rawBytes[pos + 5].toInt() and 0xFF) shl 8) or
+                    ((rawBytes[pos + 6].toInt() and 0xFF) shl 16) or
+                    ((rawBytes[pos + 7].toInt() and 0xFF) shl 24)
+                if (isData) {
+                    dataStart = (pos + 8).coerceAtMost(rawBytes.size)
+                    break
+                }
+                if (chunkSize < 0) break
+                pos += 8 + chunkSize
+            }
+            val safeRate = if (wavRate in 8_000..48_000) wavRate else (parsedRate ?: 24_000)
+            return rawBytes.copyOfRange(dataStart, rawBytes.size) to safeRate
+        }
+        return rawBytes to (parsedRate ?: 24_000)
     }
 
     fun parseJsonObject(rawText: String): JSONObject {

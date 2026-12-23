@@ -424,7 +424,7 @@ fun TarapurAiAssistantCard(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "बोलकर बात करें (Gemini Live Voice Chat)",
+                            text = "AI से बोलकर बात करें (Fast Voice)",
                             style = MaterialTheme.typography.labelMedium,
                             color = PureWhite,
                             fontWeight = FontWeight.ExtraBold,
@@ -656,21 +656,26 @@ fun TarapurAiAssistantCard(
                                 color = ForestElevated,
                                 shape = RoundedCornerShape(50),
                                 modifier = Modifier
+                                    .height(48.dp)
                                     .border(1.dp, BrightLimeGreen.copy(alpha = 0.6f), RoundedCornerShape(50))
                                     .clip(RoundedCornerShape(50))
                                     .clickable {
                                         GeminiLiveVoiceClient.boostMediaVolume(context)
-                                        speechViewModel.speakText("नमस्ते, मैं ए आई तारापुर सहायक हूँ।")
+                                        speechViewModel.speakText("नमस्ते, मैं ए आई तारापुर सहायक हूँ। मेरी आवाज़ अब साफ सुनाई दे रही है।")
                                     }
                                     .testTag("ai_tts_boost_volume_btn")
                             ) {
-                                Text(
-                                    text = "आवाज़ बढ़ाएं",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = BrightLimeGreen,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                )
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 14.dp)
+                                ) {
+                                    Text(
+                                        text = "आवाज़ बढ़ाएं",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = BrightLimeGreen,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     }

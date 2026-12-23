@@ -15,9 +15,13 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -743,6 +747,28 @@ private fun TarapurMainShell(
         Scaffold(
             containerColor = colors.canvas,
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            floatingActionButton = {
+                if ((selectedTab == MainTab.HOME || selectedTab == MainTab.SARKARI_SEVA) && !showLiveVoiceSheet) {
+                    ExtendedFloatingActionButton(
+                        onClick = { showLiveVoiceSheet = true },
+                        containerColor = com.example.ui.theme.BrightLimeGreen,
+                        contentColor = com.example.ui.theme.DeepForestGreen,
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Filled.Mic,
+                                contentDescription = "Speak to AI Tarapur Sahayak"
+                            )
+                        },
+                        text = {
+                            Text(
+                                text = "AI बोलें",
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        },
+                        modifier = Modifier.testTag("global_ai_voice_fab")
+                    )
+                }
+            },
             bottomBar = {
                 if (!useNavRail) {
                     TarapurBottomNavBar(

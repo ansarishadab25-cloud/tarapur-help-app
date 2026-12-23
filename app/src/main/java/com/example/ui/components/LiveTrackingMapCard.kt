@@ -2,11 +2,14 @@ package com.example.ui.components
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.text.TextUtils
 import android.view.MotionEvent
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import org.json.JSONObject
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -372,29 +375,31 @@ private fun LiveLeafletMapView(
     val latestCreatorLat by rememberUpdatedState(creatorLat)
     val latestCreatorLng by rememberUpdatedState(creatorLng)
 
-    val safeHelperLabel = remember(helperLabel) {
-        helperLabel.replace("'", "").replace("\"", "").replace("<", "").replace(">", "").take(32)
+    val safeHelperLabelJs = remember(helperLabel) {
+        val cleaned = helperLabel.trim().take(32)
+        JSONObject.quote(TextUtils.htmlEncode(cleaned))
     }
-    val safeTaskLabel = remember(taskLabel) {
-        taskLabel.replace("'", "").replace("\"", "").replace("<", "").replace(">", "").take(32)
+    val safeTaskLabelJs = remember(taskLabel) {
+        val cleaned = taskLabel.trim().take(32)
+        JSONObject.quote(TextUtils.htmlEncode(cleaned))
     }
 
-    val htmlContent = remember(safeHelperLabel, safeTaskLabel) {
+    val htmlContent = remember(safeHelperLabelJs, safeTaskLabelJs) {
         buildLeafletHtml(
             defaultLat = TarapurConstants.TARAPUR_DEFAULT_LAT,
             defaultLng = TarapurConstants.TARAPUR_DEFAULT_LNG,
-            helperLabel = safeHelperLabel,
-            taskLabel = safeTaskLabel
+            helperLabelJsLiteral = safeHelperLabelJs,
+            taskLabelJsLiteral = safeTaskLabelJs
         )
     }
 
     LaunchedEffect(pageLoaded, helperLat, helperLng, creatorLat, creatorLng) {
         val view = webViewRef ?: return@LaunchedEffect
         if (!pageLoaded) return@LaunchedEffect
-        val hLatJs = helperLat?.toString() ?: "null"
-        val hLngJs = helperLng?.toString() ?: "null"
-        val cLatJs = creatorLat?.toString() ?: "null"
-        val cLngJs = creatorLng?.toString() ?: "null"
+        val hLatJs = formatSafeJsCoord(helperLat, -90.0, 90.0)
+        val hLngJs = formatSafeJsCoord(helperLng, -180.0, 180.0)
+        val cLatJs = formatSafeJsCoord(creatorLat, -90.0, 90.0)
+        val cLngJs = formatSafeJsCoord(creatorLng, -180.0, 180.0)
         view.evaluateJavascript(
             "if (window.updateTarapurPins) { window.updateTarapurPins($hLatJs, $hLngJs, $cLatJs, $cLngJs); }",
             null
@@ -407,19 +412,26 @@ private fun LiveLeafletMapView(
             WebView(ctx).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
                 settings.cacheMode = WebSettings.LOAD_DEFAULT
                 settings.setSupportZoom(true)
                 settings.builtInZoomControls = false
                 settings.userAgentString = "TarapurHelpSeva/1.0 (Android; Tarapur Munger Civic App)"
                 webChromeClient = WebChromeClient()
                 webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView?,
+                        request: WebResourceRequest?
+                    ): Boolean = true
+
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
                         pageLoaded = true
-                        val hLatJs = latestHelperLat?.toString() ?: "null"
-                        val hLngJs = latestHelperLng?.toString() ?: "null"
-                        val cLatJs = latestCreatorLat?.toString() ?: "null"
-                        val cLngJs = latestCreatorLng?.toString() ?: "null"
+                        val hLatJs = formatSafeJsCoord(latestHelperLat, -90.0, 90.0)
+                        val hLngJs = formatSafeJsCoord(latestHelperLng, -180.0, 180.0)
+                        val cLatJs = formatSafeJsCoord(latestCreatorLat, -90.0, 90.0)
+                        val cLngJs = formatSafeJsCoord(latestCreatorLng, -180.0, 180.0)
                         view?.evaluateJavascript(
                             "if (window.updateTarapurPins) { window.updateTarapurPins($hLatJs, $hLngJs, $cLatJs, $cLngJs); }",
                             null
@@ -450,10 +462,10 @@ private fun LiveLeafletMapView(
         update = { view ->
             webViewRef = view
             if (pageLoaded) {
-                val hLatJs = helperLat?.toString() ?: "null"
-                val hLngJs = helperLng?.toString() ?: "null"
-                val cLatJs = creatorLat?.toString() ?: "null"
-                val cLngJs = creatorLng?.toString() ?: "null"
+                val hLatJs = formatSafeJsCoord(helperLat, -90.0, 90.0)
+                val hLngJs = formatSafeJsCoord(helperLng, -180.0, 180.0)
+                val cLatJs = formatSafeJsCoord(creatorLat, -90.0, 90.0)
+                val cLngJs = formatSafeJsCoord(creatorLng, -180.0, 180.0)
                 view.evaluateJavascript(
                     "if (window.updateTarapurPins) { window.updateTarapurPins($hLatJs, $hLngJs, $cLatJs, $cLngJs); }",
                     null
@@ -468,11 +480,19 @@ private fun LiveLeafletMapView(
     )
 }
 
+private fun formatSafeJsCoord(value: Double?, min: Double, max: Double): String {
+    return if (value != null && value.isFinite() && value in min..max) {
+        value.toString()
+    } else {
+        "null"
+    }
+}
+
 private fun buildLeafletHtml(
     defaultLat: Double,
     defaultLng: Double,
-    helperLabel: String,
-    taskLabel: String
+    helperLabelJsLiteral: String,
+    taskLabelJsLiteral: String
 ): String {
     return """
         <!DOCTYPE html>
@@ -676,7 +696,7 @@ private fun buildLeafletHtml(
                 points.push(cPos);
                 if (!creatorMarker) {
                   creatorMarker = L.marker(cPos, { icon: taskIcon }).addTo(map)
-                    .bindPopup('<strong>Task:</strong> $taskLabel');
+                    .bindPopup('<strong>Task:</strong> ' + $taskLabelJsLiteral);
                 } else {
                   creatorMarker.setLatLng(cPos);
                 }
@@ -687,7 +707,7 @@ private fun buildLeafletHtml(
                 points.push(hPos);
                 if (!helperMarker) {
                   helperMarker = L.marker(hPos, { icon: helperIcon }).addTo(map)
-                    .bindPopup('<strong>Helper:</strong> $helperLabel');
+                    .bindPopup('<strong>Helper:</strong> ' + $helperLabelJsLiteral);
                 } else {
                   smoothMoveMarker(helperMarker, hPos, function(cur) {
                     if (routeLine && creatorMarker) {

@@ -11,7 +11,17 @@ object ExternalIntentHelper {
     fun openOfficialPortal(context: Context, url: String) {
         val cleanUrl = url.trim()
         if (cleanUrl.isBlank()) return
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(cleanUrl)).apply {
+        val parsed = Uri.parse(cleanUrl)
+        val scheme = parsed.scheme?.lowercase()
+        if ((scheme != "https" && scheme != "http") || parsed.host.isNullOrBlank()) {
+            Toast.makeText(
+                context,
+                "Invalid or unsupported portal link.",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        val intent = Intent(Intent.ACTION_VIEW, parsed).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         try {

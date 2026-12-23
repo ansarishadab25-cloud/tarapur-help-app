@@ -21,6 +21,7 @@ class AiQueryCacheRepository(
             .replace(Regex("[?!.,।\"'()\\-_/]+"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
+            .take(200)
     }
 
     suspend fun findCachedAnswer(rawQuery: String): TarapurAiAssistantResult? {

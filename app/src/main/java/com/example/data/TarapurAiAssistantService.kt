@@ -270,11 +270,40 @@ class TarapurAiAssistantService {
         }
     }
 
+    private fun isInstantEmergencyOrHelplineQuery(query: String): Boolean {
+        val q = query.lowercase()
+        val hasEmergency = listOf(
+            "blood", "ब्लड", "खून", "donor", "डोनर", "rakt", "रक्त",
+            "ambulance", "एम्बुलेंस", "emergency", "इमरजेंसी"
+        ).any { it in q }
+        val asksForNumber = listOf("number", "नंबर", "no.", "helpline", "हेल्पलाइन", "phone", "फोन", "call", "कॉल", "contact")
+            .any { it in q }
+        val isShortQuery = q.split(Regex("\\s+")).size <= 6
+        return (hasEmergency && isShortQuery) || (asksForNumber && isShortQuery && listOf(
+            "police", "पुलिस", "hospital", "अस्पताल", "bijli", "बिजली", "ration", "राशन",
+            "ambulance", "एम्बुलेंस", "health", "स्वास्थ्य", "sdo", "sdm", "bdo", "co ",
+            "नगर पंचायत", "nagar panchayat", "kisan", "किसान", "rti", "cyber", "साइबर", "mahila", "महिला"
+        ).any { it in q })
+    }
+
+    private fun needsLiveGoogleSearch(query: String): Boolean {
+        val q = query.lowercase()
+        return listOf(
+            "aaj", "आज", "today", "latest", "taza", "ताज़ा", "ताजा", "new ", "नई", "नया",
+            "update", "अपडेट", "notice", "नोटिस", "bharti", "भर्ती", "vacancy", "वैकेंसी",
+            "exam", "परीक्षा", "result", "रिजल्ट", "admit", "एडमिट", "admission", "दाखिला",
+            "scholarship", "छात्रवृत्ति", "last date", "लास्ट डेट", "deadline", "तिथि",
+            "university", "विश्वविद्यालय", "bpsc", "bssc", "btsc", "csbc", "medhasoft", "pms",
+            "news", "खबर", "समाचार", "yojana", "योजना", "status", "स्टेटस", "kab ", "कब "
+        ).any { it in q }
+    }
+
     suspend fun askAssistant(
         query: String,
         applicantName: String,
         mobileNumber: String,
-        wardOrVillage: String
+        wardOrVillage: String,
+        preferFastVoice: Boolean = false
     ): Result<TarapurAiAssistantResult> {
         val cleanedQuery = query.trim()
         if (cleanedQuery.length < 3) {
@@ -282,13 +311,20 @@ class TarapurAiAssistantService {
         }
 
         val safeWard = wardOrVillage.trim().ifBlank { "Tarapur, Munger" }
+
+        // Instant zero-latency path for emergencies & direct Tarapur helpline number requests
+        if (isInstantEmergencyOrHelplineQuery(cleanedQuery)) {
+            return Result.success(resolveLocalTarapurFallback(cleanedQuery, safeWard))
+        }
+
         val catalog = DEPARTMENTS.joinToString("\n") { dept ->
             "${dept.id}: ${dept.displayTitleHindi} (Helpline ${dept.helplineNumber}) — ${dept.routingDescription}"
         }
         val allowedDeptIds = DEPARTMENTS.joinToString(", ") { "\"${it.id}\"" }
 
-        // First attempt: Real-time Google Search Grounded response for fresh Bihar/Tarapur info
-        if (GeminiRestClient.hasConfiguredApiKey()) {
+        // Run Google Search Grounding ONLY when live/fresh web info is actually needed
+        val shouldSearchLive = !preferFastVoice && needsLiveGoogleSearch(cleanedQuery)
+        if (shouldSearchLive && GeminiRestClient.hasConfiguredApiKey()) {
             val groundedPrompt = """
                 You are "AI तारापुर सहायक" for Tarapur, Munger, Bihar (PIN 813221).
                 User question (Ward/Area: $safeWard): "$cleanedQuery"
@@ -305,14 +341,14 @@ class TarapurAiAssistantService {
                 Respond strictly in this clean 3-line format (no markdown stars), using Simple Hindi with clear key English terms (e.g. Dakhil-Kharij, Jamabandi, Exam Form, Scholarship, Last Date):
                 DEPT: <exact_department_id>
                 SUBJECT: <short Hindi email subject or empty if urgent_blood_help>
-                ANSWER: <warm, accurate Simple Hindi answer with key English terms in 2-4 crisp sentences including today's latest verified dates/steps and official Tarapur helpline or portal name>
+                ANSWER: <warm, accurate Simple Hindi answer with key English terms in 2-3 crisp sentences including latest verified dates/steps and official Tarapur helpline or portal name>
             """.trimIndent()
 
             val groundedAttempt = runCatching {
                 GeminiRestClient.generateGroundedText(
                     prompt = groundedPrompt,
-                    temperature = 0.25,
-                    maxOutputTokens = 650
+                    temperature = 0.2,
+                    maxOutputTokens = 420
                 )
             }
             if (groundedAttempt.isSuccess) {
@@ -329,7 +365,8 @@ class TarapurAiAssistantService {
             }
         }
 
-        // Second attempt: Fast structured JSON call without search tool
+        // Fast structured JSON call (pooled OkHttp + zero thinking budget = ~1-2s!)
+        val maxSentences = if (preferFastVoice) "2 very short spoken sentences" else "2 short sentences"
         val prompt = """
             You are "AI तारापुर सहायक" for Tarapur, Munger, Bihar (813221).
             User query (Ward/Area: $safeWard): "$cleanedQuery"
@@ -339,17 +376,17 @@ class TarapurAiAssistantService {
 
             Rules:
             - Never invent phone numbers or URLs. Use only verified Tarapur/Bihar offices & helplines above.
-            - Reply in warm, simple Devanagari Hindi (2 short sentences max) giving exact next steps & helpline.
+            - Reply in warm, simple Devanagari Hindi ($maxSentences max) giving exact next steps & helpline.
 
             Return ONLY valid JSON with these 3 short string keys:
-            {"departmentId":"one of [$allowedDeptIds]","shortHindiAnswer":"2 short sentences in simple Hindi","emailSubject":"concise Hindi email subject (empty string if urgent_blood_help)"}
+            {"departmentId":"one of [$allowedDeptIds]","shortHindiAnswer":"$maxSentences in simple Hindi","emailSubject":"concise Hindi email subject (empty string if urgent_blood_help)"}
         """.trimIndent()
 
         return try {
             val rawText = GeminiRestClient.generateJsonText(
                 prompt = prompt,
                 temperature = 0.2,
-                maxOutputTokens = 512
+                maxOutputTokens = if (preferFastVoice) 260 else 380
             )
             val json = GeminiRestClient.parseJsonObject(rawText)
             val departmentId = json.optString("departmentId", "pgro_sdm_dm")

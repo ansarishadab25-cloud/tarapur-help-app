@@ -41,8 +41,11 @@ class GeminiLiveVoiceClient(
     private val onUserTranscript: (String) -> Unit,
     private val onAiTranscriptChunk: (String, Boolean) -> Unit,
     private val onAiSpeakingChanged: (Boolean) -> Unit,
-    private val onFallbackToSpeechTts: (String) -> Unit
+    private val onFallbackToSpeechTts: (String) -> Unit,
+    context: Context? = null
 ) {
+    private val audioManager: AudioManager? =
+        context?.applicationContext?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     companion object {
         private const val TAG = "GeminiLiveVoiceClient"
         private const val INPUT_SAMPLE_RATE = 16000
@@ -121,7 +124,7 @@ class GeminiLiveVoiceClient(
         isSessionActive.set(true)
         isSetupComplete.set(false)
         postMain { onStateChanged(LiveVoiceConnectionState.CONNECTING) }
-        mainHandler.postDelayed(connectWatchdog, 6_500L)
+        mainHandler.postDelayed(connectWatchdog, 3_500L)
 
         try {
             val encodedKey = URLEncoder.encode(apiKey, "UTF-8")
@@ -291,16 +294,33 @@ class GeminiLiveVoiceClient(
                 AudioFormat.ENCODING_PCM_16BIT
             ).coerceAtLeast(3200)
 
-            val record = AudioRecord(
-                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                INPUT_SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                minBuf * 2
-            )
-            if (record.state != AudioRecord.STATE_INITIALIZED) {
-                record.release()
-                triggerFallback("Microphone hardware busy — Hindi Voice + TTS fallback चालू है।")
+            val preferredSources = if (isLikelyEmulator()) {
+                listOf(MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.DEFAULT)
+            } else {
+                listOf(MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+            }
+
+            var initializedRecord: AudioRecord? = null
+            for (source in preferredSources) {
+                val candidate = runCatching {
+                    AudioRecord(
+                        source,
+                        INPUT_SAMPLE_RATE,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        minBuf * 2
+                    )
+                }.getOrNull()
+                if (candidate != null && candidate.state == AudioRecord.STATE_INITIALIZED) {
+                    initializedRecord = candidate
+                    break
+                }
+                runCatching { candidate?.release() }
+            }
+
+            val record = initializedRecord
+            if (record == null) {
+                triggerFallback("Microphone hardware busy — Hindi Voice + TTS चालू है।")
                 return
             }
 
@@ -349,13 +369,18 @@ class GeminiLiveVoiceClient(
 
     private fun initAudioTrack() {
         runCatching {
+            audioManager?.let { am ->
+                if (am.mode != AudioManager.MODE_NORMAL) {
+                    am.mode = AudioManager.MODE_NORMAL
+                }
+            }
             val minBuf = AudioTrack.getMinBufferSize(
                 OUTPUT_SAMPLE_RATE,
                 AudioFormat.CHANNEL_OUT_MONO,
                 AudioFormat.ENCODING_PCM_16BIT
             ).coerceAtLeast(4800)
 
-            audioTrack = AudioTrack.Builder()
+            val track = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -372,7 +397,15 @@ class GeminiLiveVoiceClient(
                 .setBufferSizeInBytes(minBuf * 2)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
-                .apply { play() }
+
+            if (track.state == AudioTrack.STATE_INITIALIZED) {
+                track.setVolume(AudioTrack.getMaxVolume())
+                track.play()
+                audioTrack = track
+            } else {
+                track.release()
+                Log.w(TAG, "AudioTrack failed to initialize")
+            }
         }.onFailure { Log.w(TAG, "AudioTrack init error", it) }
     }
 
@@ -408,6 +441,13 @@ class GeminiLiveVoiceClient(
         runCatching { audioTrack?.stop() }
         runCatching { audioTrack?.release() }
         audioTrack = null
+        runCatching {
+            audioManager?.let { am ->
+                if (am.mode != AudioManager.MODE_NORMAL) {
+                    am.mode = AudioManager.MODE_NORMAL
+                }
+            }
+        }
     }
 
     fun stopSession() {
