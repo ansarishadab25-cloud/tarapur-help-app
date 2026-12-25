@@ -26,8 +26,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bloodtype
 import androidx.compose.material.icons.filled.Bolt
@@ -36,9 +34,7 @@ import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Emergency
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FilterList
@@ -89,7 +85,6 @@ import com.example.data.UserProfile
 import com.example.ui.AutoLiveUpdatesUiState
 import com.example.ui.UiState
 import com.example.ui.components.FriendlyCategoryVisuals
-import com.example.ui.components.HomeLiveOfficialUpdatesTicker
 import com.example.ui.components.LivePulseDot
 import com.example.ui.components.WardPickerBottomSheet
 import com.example.ui.components.bouncyClickable
@@ -437,144 +432,6 @@ fun HomeScreen(
                         )
                     }
                 }
-            }
-
-            // 1.25 Compact 2-Column Colorful Shortcut Row (replaces 2 tall stacked banners!)
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .padding(top = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    // Left: Sarkari Updates shortcut
-                    Surface(
-                        color = if (colors.isDark) Color(0xFF0E3426) else Color(0xFFE6F7EE),
-                        shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .border(
-                                1.2.dp,
-                                if (colors.isDark) BrightLimeGreen.copy(alpha = 0.35f) else Color(0xFF86EFAC),
-                                RoundedCornerShape(20.dp)
-                            )
-                            .clip(RoundedCornerShape(20.dp))
-                            .bouncyClickable { onOpenSarkariSection(12) }
-                            .testTag("home_sarkari_updates_gov_banner")
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFF059669)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.AccountBalance,
-                                    contentDescription = stringResource(R.string.sarkari_updates_home_shortcut_title),
-                                    tint = PureWhite,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Text(
-                                text = stringResource(R.string.sarkari_updates_home_shortcut_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = colors.headingAccent,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = stringResource(R.string.sarkari_updates_home_shortcut_subtitle),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.inkSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    // Right: Offline Guide shortcut
-                    Surface(
-                        color = if (isOnline) {
-                            if (colors.isDark) Color(0xFF132A40) else Color(0xFFEFF6FF)
-                        } else {
-                            colors.warningBg
-                        },
-                        shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .border(
-                                1.2.dp,
-                                if (isOnline) {
-                                    if (colors.isDark) Color(0xFF3B82F6).copy(alpha = 0.45f) else Color(0xFF93C5FD)
-                                } else {
-                                    colors.warningFg.copy(alpha = 0.55f)
-                                },
-                                RoundedCornerShape(20.dp)
-                            )
-                            .clip(RoundedCornerShape(20.dp))
-                            .bouncyClickable(onClick = onOpenOfflineGuide)
-                            .testTag("home_offline_guide_banner")
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (isOnline) Color(0xFF2563EB) else colors.warningFg),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (isOnline) Icons.Filled.DownloadDone else Icons.Filled.CloudOff,
-                                    contentDescription = "Offline Guide",
-                                    tint = PureWhite,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Text(
-                                text = if (isOnline) "ऑफलाइन गाइड" else "इंटरनेट बंद!",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = if (isOnline) {
-                                    if (colors.isDark) Color(0xFF93C5FD) else Color(0xFF1D4ED8)
-                                } else {
-                                    colors.warningFg
-                                },
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = if (isOnline) "बिना नेट नंबर व जानकारी" else "यहाँ से देखें ऑफलाइन",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isOnline) colors.inkSecondary else colors.warningFg.copy(alpha = 0.9f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 1.35 Live Official Updates Ticker
-            item {
-                HomeLiveOfficialUpdatesTicker(
-                    state = autoLiveUpdatesState,
-                    isOnline = isOnline,
-                    onOpenLatestUpdates = { onOpenSarkariSection(9) },
-                    onOpenOfficialSource = { url -> ExternalIntentHelper.openOfficialPortal(context, url) },
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp)
-                        .padding(top = 10.dp, bottom = 2.dp)
-                )
             }
 
             // 2. Nearby Opportunities Header + Search + Area Filter + Colorful Category Pills

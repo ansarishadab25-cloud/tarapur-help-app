@@ -38,6 +38,12 @@ object SecurityGuard {
      */
     const val ALLOW_DATA_COPY_PASTE: Boolean = false
 
+    /**
+     * Controls whether screenshots and screen recordings are permitted.
+     * Kept enabled so users can capture screenshots for feedback/support.
+     */
+    const val ALLOW_SCREENSHOTS: Boolean = true
+
     const val COPY_BLOCKED_MESSAGE_HINDI: String =
         "सुरक्षा के कारण इस ऐप में डाटा कॉपी-पेस्ट बंद है।"
 
@@ -46,15 +52,24 @@ object SecurityGuard {
 
     fun isCopyPasteAllowed(): Boolean = ALLOW_DATA_COPY_PASTE
 
+    fun isScreenshotsAllowed(): Boolean = ALLOW_SCREENSHOTS
+
     fun applyWindowSecurity(activity: Activity) {
         val isEmulator = isRunningOnEmulator()
         if (!isEmulator) {
-            activity.window.setFlags(
-                WindowManager.LayoutParams.FLAG_SECURE,
-                WindowManager.LayoutParams.FLAG_SECURE
-            )
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                runCatching { activity.setRecentsScreenshotEnabled(false) }
+            if (ALLOW_SCREENSHOTS) {
+                activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    runCatching { activity.setRecentsScreenshotEnabled(true) }
+                }
+            } else {
+                activity.window.setFlags(
+                    WindowManager.LayoutParams.FLAG_SECURE,
+                    WindowManager.LayoutParams.FLAG_SECURE
+                )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    runCatching { activity.setRecentsScreenshotEnabled(false) }
+                }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 runCatching { activity.window.setHideOverlayWindows(true) }
