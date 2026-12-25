@@ -499,82 +499,84 @@ fun SarkariSevaScreen(
 
                         // Collapsible Local Tarapur Essentials (keeps main screen uncluttered!)
                         item {
-                            Surface(
-                                color = colors.cardSurface,
-                                shape = RoundedCornerShape(20.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .border(1.dp, colors.limeTintBorder, RoundedCornerShape(20.dp))
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .clickable { showLocalEssentials = !showLocalEssentials }
-                                    .testTag("sarkari_essentials_toggle")
-                            ) {
-                                Row(
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Surface(
+                                    color = colors.cardSurface,
+                                    shape = RoundedCornerShape(20.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(16.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                        .border(1.dp, colors.limeTintBorder, RoundedCornerShape(20.dp))
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .clickable { showLocalEssentials = !showLocalEssentials }
+                                        .testTag("sarkari_essentials_toggle")
                                 ) {
                                     Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(16.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
+                                        horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(40.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(BrightLimeGreen),
-                                            contentAlignment = Alignment.Center
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f)
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Bolt,
-                                                contentDescription = null,
-                                                tint = DeepForestGreen,
-                                                modifier = Modifier.size(22.dp)
-                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(40.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(BrightLimeGreen),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Bolt,
+                                                    contentDescription = null,
+                                                    tint = DeepForestGreen,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                            }
+                                            Spacer(Modifier.width(12.dp))
+                                            Column {
+                                                Text(
+                                                    text = tr(
+                                                        "बिजली, अस्पताल, स्कूल व किसान",
+                                                        "Electricity, Hospital, School & Farmer"
+                                                    ),
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = colors.inkPrimary,
+                                                    fontWeight = FontWeight.ExtraBold
+                                                )
+                                                Text(
+                                                    text = tr(
+                                                        "हेल्पलाइन नंबर व शिकायत देखने के लिए टैप करें",
+                                                        "Tap to view helplines & complaints"
+                                                    ),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colors.inkSecondary
+                                                )
+                                            }
                                         }
-                                        Spacer(Modifier.width(12.dp))
-                                        Column {
-                                            Text(
-                                                text = tr(
-                                                    "बिजली, अस्पताल, स्कूल व किसान",
-                                                    "Electricity, Hospital, School & Farmer"
-                                                ),
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = colors.inkPrimary,
-                                                fontWeight = FontWeight.ExtraBold
-                                            )
-                                            Text(
-                                                text = tr(
-                                                    "हेल्पलाइन नंबर व शिकायत देखने के लिए टैप करें",
-                                                    "Tap to view helplines & complaints"
-                                                ),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = colors.inkSecondary
-                                            )
-                                        }
+                                        Icon(
+                                            imageVector = if (showLocalEssentials) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                            contentDescription = null,
+                                            tint = colors.headingAccent
+                                        )
                                     }
-                                    Icon(
-                                        imageVector = if (showLocalEssentials) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                        contentDescription = null,
-                                        tint = colors.headingAccent
-                                    )
                                 }
-                            }
-                            AnimatedVisibility(visible = showLocalEssentials) {
-                                Column(modifier = Modifier.padding(top = 12.dp)) {
-                                    TarapurEssentialsTabContent(
-                                        liveBiharNotices = liveBiharNotices,
-                                        onOpenShikayat = {
-                                            onResetAiShikayat()
-                                            activeShikayatTarget = it
-                                        },
-                                        onOpenSubTab = { targetTab ->
-                                            onSelectSubTab(targetTab)
-                                            scope.launch { listState.animateScrollToItem(0) }
-                                        }
-                                    )
+                                AnimatedVisibility(visible = showLocalEssentials) {
+                                    Column(modifier = Modifier.padding(top = 12.dp)) {
+                                        TarapurEssentialsTabContent(
+                                            liveBiharNotices = liveBiharNotices,
+                                            onOpenShikayat = {
+                                                onResetAiShikayat()
+                                                activeShikayatTarget = it
+                                            },
+                                            onOpenSubTab = { targetTab ->
+                                                onSelectSubTab(targetTab)
+                                                scope.launch { listState.animateScrollToItem(0) }
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -846,8 +848,7 @@ private fun SarkariEasyServiceDirectory(
                 .testTag("sarkari_service_search_input")
         )
 
-        var anyMatch = false
-        groups.forEach { (titleHi, titleEn, cards) ->
+        val groupedMatches = groups.mapNotNull { (titleHi, titleEn, cards) ->
             val filtered = if (query.isBlank()) cards else cards.filter {
                 it.titleHi.lowercase().contains(query) ||
                     it.titleEn.lowercase().contains(query) ||
@@ -855,84 +856,85 @@ private fun SarkariEasyServiceDirectory(
                     it.subtitleEn.lowercase().contains(query) ||
                     it.keywords.contains(query)
             }
-            if (filtered.isNotEmpty()) {
-                anyMatch = true
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = if (isEnglish) titleEn else titleHi,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = colors.headingAccent,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-                    filtered.chunked(2).forEach { pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            pair.forEach { card ->
-                                Surface(
-                                    color = if (colors.isDark) card.tintDark else card.tintLight,
-                                    shape = RoundedCornerShape(20.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .border(
-                                            1.dp,
-                                            card.accent.copy(alpha = if (colors.isDark) 0.42f else 0.25f),
-                                            RoundedCornerShape(20.dp)
-                                        )
-                                        .clip(RoundedCornerShape(20.dp))
-                                        .bouncyClickable { onSelectService(card.tabIndex) }
-                                        .testTag("sarkari_grid_tile_${card.tabIndex}")
+            if (filtered.isNotEmpty()) Triple(titleHi, titleEn, filtered) else null
+        }
+
+        groupedMatches.forEach { (titleHi, titleEn, filtered) ->
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = if (isEnglish) titleEn else titleHi,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.headingAccent,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+                filtered.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        pair.forEach { card ->
+                            Surface(
+                                color = if (colors.isDark) card.tintDark else card.tintLight,
+                                shape = RoundedCornerShape(20.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .border(
+                                        1.dp,
+                                        card.accent.copy(alpha = if (colors.isDark) 0.42f else 0.25f),
+                                        RoundedCornerShape(20.dp)
+                                    )
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .bouncyClickable { onSelectService(card.tabIndex) }
+                                    .testTag("sarkari_grid_tile_${card.tabIndex}")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Column(
-                                        modifier = Modifier.padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(card.accent),
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(40.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(card.accent),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = card.icon,
-                                                contentDescription = null,
-                                                tint = PureWhite,
-                                                modifier = Modifier.size(21.dp)
-                                            )
-                                        }
-                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text(
-                                                text = if (isEnglish) card.titleEn else card.titleHi,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = if (colors.isDark) PureWhite else colors.inkPrimary,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = if (isEnglish) card.subtitleEn else card.subtitleHi,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (colors.isDark) PureWhite.copy(alpha = 0.78f) else colors.inkSecondary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
+                                        Icon(
+                                            imageVector = card.icon,
+                                            contentDescription = null,
+                                            tint = PureWhite,
+                                            modifier = Modifier.size(21.dp)
+                                        )
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = if (isEnglish) card.titleEn else card.titleHi,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = if (colors.isDark) PureWhite else colors.inkPrimary,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = if (isEnglish) card.subtitleEn else card.subtitleHi,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (colors.isDark) PureWhite.copy(alpha = 0.78f) else colors.inkSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }
-                            if (pair.size == 1) {
-                                Spacer(Modifier.weight(1f))
-                            }
+                        }
+                        if (pair.size == 1) {
+                            Spacer(Modifier.weight(1f))
                         }
                     }
                 }
             }
         }
 
-        if (!anyMatch) {
+        if (groupedMatches.isEmpty()) {
             Text(
                 text = tr("कोई सेवा नहीं मिली — कुछ और लिखकर खोजें।", "No matching service found."),
                 style = MaterialTheme.typography.bodySmall,
