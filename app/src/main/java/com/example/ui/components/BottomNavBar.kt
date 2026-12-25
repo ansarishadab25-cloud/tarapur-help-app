@@ -129,15 +129,22 @@ fun TarapurBottomNavBar(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(54.dp)
+                                .size(56.dp)
                                 .shadow(
-                                    elevation = 10.dp,
+                                    elevation = if (selectedTab == MainTab.SARKARI_SEVA) 14.dp else 10.dp,
                                     shape = CircleShape,
                                     ambientColor = BrightLimeGreen,
                                     spotColor = BrightLimeGreen
                                 )
                                 .clip(CircleShape)
-                                .background(BrightLimeGreen)
+                                .background(
+                                    androidx.compose.ui.graphics.Brush.linearGradient(
+                                        listOf(
+                                            androidx.compose.ui.graphics.Color(0xFFD9F97A),
+                                            BrightLimeGreen
+                                        )
+                                    )
+                                )
                                 .border(
                                     width = if (selectedTab == MainTab.SARKARI_SEVA) 3.dp else 2.5.dp,
                                     color = if (selectedTab == MainTab.SARKARI_SEVA) PureWhite else DeepForestGreen,
@@ -160,7 +167,7 @@ fun TarapurBottomNavBar(
                         Text(
                             text = stringResource(R.string.nav_sarkari_seva),
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.ExtraBold,
                             color = if (selectedTab == MainTab.SARKARI_SEVA) BrightLimeGreen else PureWhite,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -202,6 +209,14 @@ private fun BottomNavItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val pillBg by androidx.compose.animation.animateColorAsState(
+        targetValue = if (selected) BrightLimeGreen.copy(alpha = 0.22f) else DeepForestGreen,
+        label = "nav_pill_bg"
+    )
+    val tintColor by androidx.compose.animation.animateColorAsState(
+        targetValue = if (selected) BrightLimeGreen else PureWhite.copy(alpha = 0.70f),
+        label = "nav_icon_tint"
+    )
     Column(
         modifier = modifier
             .minimumInteractiveComponentSize()
@@ -215,14 +230,14 @@ private fun BottomNavItem(
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
-                .background(if (selected) BrightLimeGreen.copy(alpha = 0.18f) else DeepForestGreen)
+                .background(pillBg)
                 .padding(horizontal = 14.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = if (selected) selectedIcon else unselectedIcon,
                 contentDescription = label,
-                tint = if (selected) BrightLimeGreen else PureWhite.copy(alpha = 0.68f),
+                tint = tintColor,
                 modifier = Modifier.size(22.dp)
             )
         }
@@ -230,8 +245,8 @@ private fun BottomNavItem(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) BrightLimeGreen else PureWhite.copy(alpha = 0.72f),
+            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+            color = tintColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

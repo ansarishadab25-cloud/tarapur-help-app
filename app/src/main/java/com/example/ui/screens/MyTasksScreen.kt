@@ -217,15 +217,16 @@ fun MyTasksScreen(
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "MyTasks & Seva",
+                            text = "मेरे काम और सेवा",
                             style = MaterialTheme.typography.headlineMedium,
-                            color = PureWhite
+                            color = PureWhite,
+                            fontWeight = FontWeight.ExtraBold
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "Manage tasks you help with, posted requests, and civic complaints.",
+                            text = "आपकी मदद, पोस्ट काम और शिकायतें — सब एक जगह।",
                             style = MaterialTheme.typography.bodySmall,
-                            color = PureWhite.copy(alpha = 0.78f)
+                            color = PureWhite.copy(alpha = 0.82f)
                         )
                     }
                 }
