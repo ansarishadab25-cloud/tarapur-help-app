@@ -1188,50 +1188,20 @@ private fun TarapurMainShell(
                                 if (isGuest) {
                                     openLoginFor(
                                         action = PendingAuthAction.OpenKyc,
-                                        subtitle = "DigiLocker verify karne ke liye pehle Login karein"
+                                        subtitle = "DigiLocker सत्यापन के लिए पहले लॉगिन करें"
                                     )
                                 } else {
-                                    val currentDigi = userProfile?.digiLockerStatus ?: TarapurConstants.VERIFY_NOT_STARTED
-                                    if (currentDigi == TarapurConstants.VERIFY_NOT_STARTED) {
-                                        viewModel.recordVerificationStep(
-                                            digiLockerStatus = TarapurConstants.VERIFY_INITIATED,
-                                            verificationMethod = if (userProfile?.aadhaarEsignStatus != null &&
-                                                userProfile.aadhaarEsignStatus != TarapurConstants.VERIFY_NOT_STARTED
-                                            ) {
-                                                "DigiLocker + Aadhaar eSign"
-                                            } else {
-                                                "DigiLocker"
-                                            },
-                                            feedbackMessage = "DigiLocker initiated! Portal verify karke Reference ID darj karein."
-                                        )
-                                    }
                                     showKycModal = true
-                                    ExternalIntentHelper.openOfficialPortal(context, TarapurConstants.DIGILOCKER_PORTAL_URL)
                                 }
                             },
                             onInitiateAadhaarEsign = {
                                 if (isGuest) {
                                     openLoginFor(
                                         action = PendingAuthAction.OpenKyc,
-                                        subtitle = "Aadhaar eSign verify karne ke liye pehle Login karein"
+                                        subtitle = "Aadhaar eSign सत्यापन के लिए पहले लॉगिन करें"
                                     )
                                 } else {
-                                    val currentEsign = userProfile?.aadhaarEsignStatus ?: TarapurConstants.VERIFY_NOT_STARTED
-                                    if (currentEsign == TarapurConstants.VERIFY_NOT_STARTED) {
-                                        viewModel.recordVerificationStep(
-                                            aadhaarEsignStatus = TarapurConstants.VERIFY_INITIATED,
-                                            verificationMethod = if (userProfile?.digiLockerStatus != null &&
-                                                userProfile.digiLockerStatus != TarapurConstants.VERIFY_NOT_STARTED
-                                            ) {
-                                                "DigiLocker + Aadhaar eSign"
-                                            } else {
-                                                "Aadhaar eSign"
-                                            },
-                                            feedbackMessage = "Aadhaar eSign initiated! Portal complete karke Txn / VID Ref ID darj karein."
-                                        )
-                                    }
                                     showKycModal = true
-                                    ExternalIntentHelper.openOfficialPortal(context, TarapurConstants.AADHAAR_ESIGN_PORTAL_URL)
                                 }
                             },
                             onSelectPreferredArea = viewModel::updatePreferredArea,

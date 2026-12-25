@@ -105,10 +105,24 @@ object TarapurConstants {
     )
 
     fun verificationStatusLabel(status: String?): String = when (status) {
-        VERIFY_VERIFIED -> "Verified ✓"
-        VERIFY_SUBMITTED -> "Submitted"
-        VERIFY_INITIATED -> "Initiated"
-        else -> "Not Started"
+        VERIFY_VERIFIED -> "सत्यापित ✓"
+        VERIFY_SUBMITTED -> "जाँच में"
+        VERIFY_INITIATED -> "शुरू हुआ"
+        else -> "बाकी है"
+    }
+
+    /**
+     * Safely strips an Indian "91" country code prefix ONLY when the value has
+     * more than 10 digits (e.g., "919876543210" -> "9876543210"), preserving valid
+     * 10-digit mobile numbers that start with "91" (e.g., "9123456789").
+     */
+    fun stripCountryCode91(raw: String?): String {
+        val digits = raw.orEmpty().filter { it.isDigit() }
+        return if (digits.length > 10 && digits.startsWith("91")) {
+            digits.removePrefix("91").take(10)
+        } else {
+            digits.take(12)
+        }
     }
 
     fun maskPanForPoster(pan: String?): String {

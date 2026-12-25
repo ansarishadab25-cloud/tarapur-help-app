@@ -36,7 +36,6 @@ import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Security
@@ -412,13 +411,13 @@ fun ProfileScreen(
                                 val kycMethod = profile?.kycVerificationMethod?.takeIf { it.isNotBlank() }
                                 Text(
                                     text = when (kycStatus) {
-                                        "VERIFIED" -> if (kycSummary.isNotBlank()) "KYC Verified • $kycSummary" else "KYC Verified Helper"
+                                        "VERIFIED" -> if (kycSummary.isNotBlank()) "KYC सत्यापित • $kycSummary" else "KYC सत्यापित हेल्पर"
                                         "SUBMITTED" -> if (kycSummary.isNotBlank()) {
-                                            "KYC Submitted ($kycSummary${if (kycMethod != null) " • $kycMethod" else ""})"
+                                            "KYC जाँच में ($kycSummary${if (kycMethod != null) " • $kycMethod" else ""})"
                                         } else {
-                                            "KYC Submitted (${profile?.kycIdType ?: "ID"} ••••${profile?.kycIdLast4 ?: ""})"
+                                            "KYC जाँच में (${profile?.kycIdType ?: "ID"} ••••${profile?.kycIdLast4 ?: ""})"
                                         }
-                                        else -> "Helper KYC Pending (Aadhaar / PAN / Voter ID)"
+                                        else -> "KYC बाकी है (आधार / PAN / वोटर ID)"
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                     color = PureWhite
@@ -435,9 +434,9 @@ fun ProfileScreen(
                             ) {
                                 Text(
                                     text = when (kycStatus) {
-                                        "VERIFIED" -> "Verified"
-                                        "SUBMITTED" -> "Submitted"
-                                        else -> "Unverified"
+                                        "VERIFIED" -> "सत्यापित ✓"
+                                        "SUBMITTED" -> "जाँच में"
+                                        else -> "बाकी है"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -493,6 +492,18 @@ fun ProfileScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
+            }
+
+            // Complete Profile KYC User Settings Section (moved near top for instant visibility)
+            item {
+                ProfileKycUpdateCard(
+                    profile = profile,
+                    kycStatus = kycStatus,
+                    onOpenKycModal = onOpenKycModal,
+                    onInitiateDigiLocker = onInitiateDigiLocker,
+                    onInitiateAadhaarEsign = onInitiateAadhaarEsign,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
             }
 
             // Community Seva Score Card (Transparent Contribution Tier & Breakdown)
@@ -558,18 +569,6 @@ fun ProfileScreen(
                 AiVoiceSettingsProfileCard(
                     summary = voiceSettingsSummary,
                     onOpenVoiceSettings = onOpenAiVoiceSettings,
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-            }
-
-            // Complete Profile KYC User Settings Section
-            item {
-                ProfileKycUpdateCard(
-                    profile = profile,
-                    kycStatus = kycStatus,
-                    onOpenKycModal = onOpenKycModal,
-                    onInitiateDigiLocker = onInitiateDigiLocker,
-                    onInitiateAadhaarEsign = onInitiateAadhaarEsign,
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
@@ -1184,16 +1183,16 @@ private fun ProfileKycUpdateCard(
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Profile KYC",
+                            text = "प्रोफ़ाइल KYC",
                             style = MaterialTheme.typography.titleMedium,
                             color = DeepForestGreen,
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
                             text = when (kycStatus) {
-                                "VERIFIED" -> "Verified for Task-Based Work ✓"
-                                "SUBMITTED" -> "Under Admin Verification Review"
-                                else -> "Pending — PAN, Aadhaar & Voter ID verify karein"
+                                "VERIFIED" -> "सत्यापित हेल्पर बैज चालू है ✓"
+                                "SUBMITTED" -> "Admin जाँच चल रही है"
+                                else -> "बाकी है — नाम, नंबर और 1 ID भरें"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = DeepForestGreen.copy(alpha = 0.88f),
@@ -1207,7 +1206,7 @@ private fun ProfileKycUpdateCard(
 
             // 1. Per-Document Status Section (PAN Card, Aadhaar Card, Voter ID)
             Text(
-                text = "Government Documents (Enter / Upload)",
+                text = "पहचान पत्र (कोई भी 1 ID काफ़ी है)",
                 style = MaterialTheme.typography.labelLarge,
                 color = colors.headingAccent,
                 fontWeight = FontWeight.ExtraBold
@@ -1216,22 +1215,25 @@ private fun ProfileKycUpdateCard(
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ProfileKycDocumentTile(
-                    docName = "PAN Card",
-                    docValue = panValue ?: "Not entered",
+                    docName = "PAN कार्ड",
+                    docValue = panValue ?: "भरा नहीं है",
+                    isEntered = panValue != null,
                     isUploaded = profile?.panDocUploaded == true,
                     onClick = onOpenKycModal,
                     testTag = "profile_kyc_doc_pan"
                 )
                 ProfileKycDocumentTile(
-                    docName = "Aadhaar Card",
-                    docValue = aadhaarMasked ?: "Not entered",
+                    docName = "आधार कार्ड (सिर्फ़ आख़िरी 4 अंक)",
+                    docValue = aadhaarMasked ?: "भरा नहीं है",
+                    isEntered = aadhaarMasked != null,
                     isUploaded = profile?.aadhaarDocUploaded == true,
                     onClick = onOpenKycModal,
                     testTag = "profile_kyc_doc_aadhaar"
                 )
                 ProfileKycDocumentTile(
-                    docName = "Voter ID (EPIC)",
-                    docValue = voterValue ?: "Not entered",
+                    docName = "वोटर ID (EPIC)",
+                    docValue = voterValue ?: "भरा नहीं है",
+                    isEntered = voterValue != null,
                     isUploaded = profile?.voterIdDocUploaded == true,
                     onClick = onOpenKycModal,
                     testTag = "profile_kyc_doc_voter"
@@ -1240,14 +1242,14 @@ private fun ProfileKycUpdateCard(
 
             if (skillValue != null) {
                 Spacer(Modifier.height(8.dp))
-                KycDetailRow(label = "Task Skill", value = skillValue)
+                KycDetailRow(label = "काम / हुनर", value = skillValue)
             }
 
             Spacer(Modifier.height(14.dp))
 
-            // 2. DigiLocker & Aadhaar eSign Verification Flow Section (Stored in Firestore)
+            // 2. DigiLocker & Aadhaar eSign Verification Flow Section (Optional, Stored in Firestore)
             Text(
-                text = "Authenticity Verification Flow",
+                text = "अतिरिक्त डिजिटल सत्यापन (वैकल्पिक)",
                 style = MaterialTheme.typography.labelLarge,
                 color = colors.headingAccent,
                 fontWeight = FontWeight.ExtraBold
@@ -1256,28 +1258,28 @@ private fun ProfileKycUpdateCard(
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ProfileVerificationFlowRow(
-                    title = "DigiLocker Verification",
-                    subtitle = digiRef?.let { "Ref: $it" } ?: "Verify issued PAN / Aadhaar via digilocker.gov.in",
+                    title = "DigiLocker सत्यापन",
+                    subtitle = digiRef?.let { "Ref: $it" } ?: "वैकल्पिक — digilocker.gov.in से रेफ़रेंस जोड़ें",
                     status = digiLockerStatus,
                     actionLabel = when (digiLockerStatus) {
-                        TarapurConstants.VERIFY_VERIFIED -> "Verified"
-                        TarapurConstants.VERIFY_SUBMITTED -> "Update"
-                        TarapurConstants.VERIFY_INITIATED -> "Continue"
-                        else -> "Verify"
+                        TarapurConstants.VERIFY_VERIFIED -> "सत्यापित"
+                        TarapurConstants.VERIFY_SUBMITTED -> "बदलें"
+                        TarapurConstants.VERIFY_INITIATED -> "जारी रखें"
+                        else -> "खोलें"
                     },
                     onActionClick = onInitiateDigiLocker,
                     testTag = "profile_initiate_digilocker_button"
                 )
 
                 ProfileVerificationFlowRow(
-                    title = "Aadhaar eSign Verification",
-                    subtitle = eSignRef?.let { "Ref: $it" } ?: "Complete UIDAI e-KYC & eSign for task trust",
+                    title = "Aadhaar eSign सत्यापन",
+                    subtitle = eSignRef?.let { "Ref: $it" } ?: "वैकल्पिक — UIDAI e-KYC / eSign रेफ़रेंस जोड़ें",
                     status = aadhaarEsignStatus,
                     actionLabel = when (aadhaarEsignStatus) {
-                        TarapurConstants.VERIFY_VERIFIED -> "Verified"
-                        TarapurConstants.VERIFY_SUBMITTED -> "Update"
-                        TarapurConstants.VERIFY_INITIATED -> "Continue"
-                        else -> "eSign"
+                        TarapurConstants.VERIFY_VERIFIED -> "सत्यापित"
+                        TarapurConstants.VERIFY_SUBMITTED -> "बदलें"
+                        TarapurConstants.VERIFY_INITIATED -> "जारी रखें"
+                        else -> "खोलें"
                     },
                     onActionClick = onInitiateAadhaarEsign,
                     testTag = "profile_initiate_esign_button"
@@ -1300,9 +1302,19 @@ private fun ProfileKycUpdateCard(
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "Aapke DigiLocker aur Aadhaar eSign verification statuses Firestore me safe rehte hain aur task-based kaam me authenticity badge dikhate hain.",
+                    text = "सुरक्षित नियम: फ़ोटो केवल आपके फ़ोन में ही रहती है, सर्वर पर अपलोड नहीं होती। केवल आपके द्वारा भरे गए ID नंबर व सत्यापन स्थिति ही सेव होती है।",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.inkSecondary
+                )
+            }
+
+            if (kycStatus == "VERIFIED") {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "ध्यान दें: सत्यापित KYC में बदलाव करके सेव करने पर Admin की दोबारा जाँच तक बैज 'जाँच में' हो जाएगा।",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.warningFg,
+                    fontWeight = FontWeight.SemiBold
                 )
             }
 
@@ -1328,9 +1340,9 @@ private fun ProfileKycUpdateCard(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = if (kycStatus == "UNVERIFIED") {
-                        "Upload / Enter Documents & Verify KYC"
+                        "KYC भरें और सत्यापित करें"
                     } else {
-                        "Edit Profile KYC & Documents"
+                        "KYC देखें / बदलें"
                     },
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.ExtraBold
@@ -1344,6 +1356,7 @@ private fun ProfileKycUpdateCard(
 private fun ProfileKycDocumentTile(
     docName: String,
     docValue: String,
+    isEntered: Boolean,
     isUploaded: Boolean,
     onClick: () -> Unit,
     testTag: String
@@ -1373,21 +1386,26 @@ private fun ProfileKycDocumentTile(
                 Text(
                     text = docValue,
                     style = MaterialTheme.typography.labelLarge,
-                    color = if (docValue == "Not entered") colors.inkTertiary else colors.inkPrimary,
+                    color = if (!isEntered) colors.inkTertiary else colors.inkPrimary,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
             Spacer(Modifier.width(8.dp))
+            val (badgeBg, badgeFg, badgeText) = when {
+                isUploaded -> Triple(colors.successBg, colors.successFg, "फ़ोटो चुना ✓")
+                isEntered -> Triple(colors.limeTintBg, colors.limeTintFg, "नंबर सेव ✓")
+                else -> Triple(colors.cardSurface, colors.headingAccent, "जोड़ें")
+            }
             Surface(
-                color = if (isUploaded) colors.successBg else colors.cardSurface,
+                color = badgeBg,
                 shape = RoundedCornerShape(50)
             ) {
                 Text(
-                    text = if (isUploaded) "Doc Uploaded ✓" else "Add / Upload",
+                    text = badgeText,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (isUploaded) colors.successFg else colors.headingAccent,
+                    color = badgeFg,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
@@ -1451,7 +1469,7 @@ private fun ProfileVerificationFlowRow(
                     .testTag(testTag)
             ) {
                 Icon(
-                    imageVector = Icons.Filled.OpenInBrowser,
+                    imageVector = Icons.Filled.Edit,
                     contentDescription = title,
                     tint = colors.headingAccent,
                     modifier = Modifier.size(15.dp)
@@ -1502,13 +1520,13 @@ private fun GuestProfileKycCard(
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Profile KYC",
+                        text = "प्रोफ़ाइल KYC",
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.headingAccent,
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        text = "PAN • Aadhaar • Voter ID • DigiLocker • eSign",
+                        text = "नाम • मोबाइल • कोई 1 ID (आधार / PAN / वोटर)",
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.inkSecondary
                     )
@@ -1518,7 +1536,7 @@ private fun GuestProfileKycCard(
             Spacer(Modifier.height(10.dp))
 
             Text(
-                text = "Apne Profile KYC me PAN Card, Aadhaar (last 4), aur Voter ID details upload/enter karein aur DigiLocker + Aadhaar eSign se verify karke task-based work ke liye Verified Authenticity Badge payein.",
+                text = "मदद करने और Verified बैज पाने के लिए बस नाम, नंबर और आधार के आख़िरी 4 अंक / PAN / वोटर ID में से कोई एक भरें। कोई फ़ोटो सर्वर पर अपलोड नहीं होती।",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkSecondary
             )
@@ -1544,7 +1562,7 @@ private fun GuestProfileKycCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Login karke Profile KYC Complete Karein",
+                    text = "लॉगिन करके KYC पूरा करें",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.ExtraBold
                 )

@@ -115,7 +115,7 @@ fun SmartShikayatModal(
     var showOfficerSwitcher by remember(target) { mutableStateOf(false) }
 
     var applicantName by remember(target) { mutableStateOf(defaultName) }
-    var mobileNumber by remember(target) { mutableStateOf(defaultMobile.removePrefix("91")) }
+    var mobileNumber by remember(target) { mutableStateOf(TarapurConstants.stripCountryCode91(defaultMobile)) }
     var wardOrVillage by remember(target) { mutableStateOf(defaultWardOrArea) }
     var problemDetails by remember(target) { mutableStateOf(target.defaultProblemDetails) }
     var hasUserEditedProblem by remember(target) { mutableStateOf(target.defaultProblemDetails.isBlank() || !target.prefilledHindiLetter.isNullOrBlank()) }
@@ -128,7 +128,7 @@ fun SmartShikayatModal(
                 ?: SarkariSevaData.generateFormalHindiLetter(
                     target = target,
                     applicantName = defaultName,
-                    mobile = defaultMobile.removePrefix("91"),
+                    mobile = TarapurConstants.stripCountryCode91(defaultMobile),
                     wardOrVillage = defaultWardOrArea,
                     problemDetails = target.defaultProblemDetails
                 )

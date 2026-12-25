@@ -399,7 +399,7 @@ internal fun AdminComplaintCard(
                 MetaInfoLine(
                     Icons.Filled.Phone,
                     "Citizen: ${complaint.citizenName.ifBlank { "Resident" }}" +
-                        (if (complaint.citizenMobile.isNotBlank()) " • +91 ${complaint.citizenMobile.removePrefix("91")}" else "")
+                        (if (complaint.citizenMobile.isNotBlank()) " • +91 ${TarapurConstants.stripCountryCode91(complaint.citizenMobile)}" else "")
                 )
             }
             Spacer(Modifier.height(8.dp))
