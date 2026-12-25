@@ -390,15 +390,10 @@ class TarapurViewModel(
         val combinedMap = linkedMapOf<String, HelpTask>()
         refreshed.orEmpty().forEach { combinedMap[it.id] = it }
         liveList.forEach { combinedMap[it.id] = it }
-        TarapurConstants.DEMO_TARAPUR_TASKS.forEach { demo ->
-            if (!combinedMap.containsKey(demo.id)) {
-                combinedMap[demo.id] = demo
-            }
-        }
         combinedMap.values.toList()
     }
 
-    // Combine live Firestore approved tasks with Tarapur demo tasks + search/area/category filters
+    // Only real Firestore approved tasks + search/area/category filters (no fake demo tasks)
     val filteredOpportunities: StateFlow<UiState<List<HelpTask>>> = combine(
         mergedApprovedTasks,
         _searchQuery,
@@ -409,7 +404,7 @@ class TarapurViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-        initialValue = UiState.Success(TarapurConstants.DEMO_TARAPUR_TASKS)
+        initialValue = UiState.Success(emptyList())
     )
 
     val myPostedTasksState: StateFlow<UiState<List<HelpTask>>> = if (currentUserId.isNullOrBlank()) {
@@ -443,6 +438,20 @@ class TarapurViewModel(
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
         initialValue = if (currentUserId.isNullOrBlank()) UiState.Success(emptyList()) else UiState.Loading
     )
+
+    val appliedTaskIds: StateFlow<Set<String>> = myApplicationsState
+        .map { state ->
+            (state as? UiState.Success)?.data
+                ?.map { it.taskId }
+                ?.filter { it.isNotBlank() }
+                ?.toSet()
+                .orEmpty()
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptySet()
+        )
 
     val incomingTaskApplicationsState: StateFlow<UiState<List<HelperApplication>>> = if (currentUserId.isNullOrBlank()) {
         flowOf<UiState<List<HelperApplication>>>(UiState.Success(emptyList()))
@@ -1426,9 +1435,11 @@ class TarapurViewModel(
             return
         }
 
+        var announcedFirstFix = false
+        var announcedWriteError = false
         val started = liveLocationTracker.startTracking(
             context = context,
-            intervalMs = 12_000L,
+            intervalMs = 10_000L,
             onLocationUpdate = { lat, lng ->
                 viewModelScope.launch {
                     repository.updateApplicationLiveLocation(
@@ -1436,11 +1447,25 @@ class TarapurViewModel(
                         isCreator = isCreator,
                         lat = lat,
                         lng = lng
-                    ).onFailure { err ->
+                    ).onSuccess {
+                        if (!announcedFirstFix) {
+                            announcedFirstFix = true
+                            _snackbarMessages.tryEmit("लाइव लोकेशन मिल गई और भेज दी गई ✓")
+                        }
+                    }.onFailure { err ->
+                        Log.w(TAG, "Live location write failed for ${application.id}", err)
                         if (err is FirebaseFirestoreException &&
                             err.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
                         ) {
                             stopLiveLocationTracking(showFeedback = false)
+                            _snackbarMessages.tryEmit(
+                                "लाइव लोकेशन अनुमति नहीं मिली — काम ACCEPTED होना ज़रूरी है।"
+                            )
+                        } else if (!announcedWriteError) {
+                            announcedWriteError = true
+                            _snackbarMessages.tryEmit(
+                                "GPS भेजने में दिक्कत आई — इंटरनेट जाँचें।"
+                            )
                         }
                     }
                 }
@@ -1454,7 +1479,7 @@ class TarapurViewModel(
         if (started) {
             _activeTrackingAppId.value = application.id
             activeTrackingTaskId = application.taskId
-            _snackbarMessages.tryEmit("Live location chalu ho gayi! Har 10–15 sec me safe GPS update hoga.")
+            _snackbarMessages.tryEmit("लाइव लोकेशन चालू! GPS सिग्नल आते ही मैप अपडेट होगा।")
         }
     }
 

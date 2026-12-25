@@ -231,41 +231,93 @@ fun LiveTaskTrackingCard(
                         RoundedCornerShape(12.dp)
                     )
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.MyLocation,
-                        contentDescription = "Live distance",
-                        tint = if (hasBothCoords) colors.limeTintFg else colors.headingAccent,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = distanceBannerText,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (hasBothCoords) colors.limeTintFg else colors.inkPrimary,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.testTag("live_tracking_distance_${application.id}")
-                    )
+                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Filled.MyLocation,
+                            contentDescription = "Live distance",
+                            tint = if (hasBothCoords) colors.limeTintFg else colors.headingAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = distanceBannerText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (hasBothCoords) colors.limeTintFg else colors.inkPrimary,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.testTag("live_tracking_distance_${application.id}")
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val myOk = if (isViewerCreator) {
+                            creatorLat != null && creatorLng != null
+                        } else {
+                            helperLat != null && helperLng != null
+                        }
+                        val otherOk = if (isViewerCreator) {
+                            helperLat != null && helperLng != null
+                        } else {
+                            creatorLat != null && creatorLng != null
+                        }
+                        Surface(
+                            color = if (myOk) colors.successBg else colors.subtleSurface,
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = if (myOk) "मेरा GPS: चालू ✓" else "मेरा GPS: बंद",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (myOk) colors.successFg else colors.inkSecondary,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                        Surface(
+                            color = if (otherOk) colors.successBg else colors.warningBg,
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = if (otherOk) {
+                                    "दूसरा GPS: मिला ✓"
+                                } else {
+                                    "दूसरा GPS: इंतज़ार..."
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (otherOk) colors.successFg else colors.warningFg,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
                 }
             }
 
-            // Embedded OpenStreetMap + Leaflet WebView
-            LiveLeafletMapView(
-                helperLat = helperLat,
-                helperLng = helperLng,
-                creatorLat = creatorLat,
-                creatorLng = creatorLng,
-                helperLabel = application.helperName.ifBlank { "Helper" },
-                taskLabel = TarapurConstants.shortAreaLabel(application.taskArea),
+            // Embedded OpenStreetMap + Leaflet WebView with offline grid backdrop
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(210.dp)
+                    .height(220.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .border(1.dp, colors.cardBorder, RoundedCornerShape(14.dp))
-            )
+                    .background(DeepForestGreen)
+            ) {
+                LiveLeafletMapView(
+                    helperLat = helperLat,
+                    helperLng = helperLng,
+                    creatorLat = creatorLat,
+                    creatorLng = creatorLng,
+                    helperLabel = application.helperName.ifBlank { "Helper" },
+                    taskLabel = TarapurConstants.shortAreaLabel(application.taskArea),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(220.dp)
+                )
+            }
 
             // Start / Stop Live Location Toggle Button
             Button(
@@ -465,7 +517,7 @@ private fun LiveLeafletMapView(
                     false
                 }
                 loadDataWithBaseURL(
-                    "https://tarapur.local/",
+                    "https://tile.openstreetmap.org",
                     htmlContent,
                     "text/html",
                     "UTF-8",
@@ -528,12 +580,12 @@ private fun buildLeafletHtml(
               -webkit-touch-callout: none;
             }
             .pin-helper {
-              width: 28px;
-              height: 28px;
+              width: 30px;
+              height: 30px;
               border-radius: 50%;
               background: #B8F25B;
               border: 3px solid #112A1A;
-              box-shadow: 0 0 0 6px rgba(184, 242, 91, 0.35), 0 3px 8px rgba(0,0,0,0.45);
+              box-shadow: 0 0 0 6px rgba(184, 242, 91, 0.38), 0 3px 8px rgba(0,0,0,0.45);
               display: flex;
               align-items: center;
               justify-content: center;
@@ -542,8 +594,8 @@ private fun buildLeafletHtml(
               font-size: 13px;
             }
             .pin-task {
-              width: 28px;
-              height: 28px;
+              width: 30px;
+              height: 30px;
               border-radius: 50%;
               background: #C62828;
               border: 3px solid #FFFFFF;
@@ -586,7 +638,7 @@ private fun buildLeafletHtml(
               display: none;
               position: fixed;
               inset: 0;
-              background: #112A1A;
+              background: linear-gradient(180deg, #1A3327 0%, #112A1A 100%);
               color: #F2F7F4;
               align-items: center;
               justify-content: center;
@@ -599,7 +651,7 @@ private fun buildLeafletHtml(
         <body>
           <div id="map"></div>
           <div class="tarapur-badge">Tarapur Live • OSM</div>
-          <button class="recenter-btn" onclick="window.recenterTarapurMap && window.recenterTarapurMap()">Center</button>
+          <button class="recenter-btn" onclick="window.recenterTarapurMap && window.recenterTarapurMap()">दोनों पिन देखें</button>
           <div id="offline-fallback">
             <div>
               <strong style="color:#B8F25B;">Tarapur Live GPS Active</strong><br/>
@@ -616,7 +668,8 @@ private fun buildLeafletHtml(
             var helperMarker = null;
             var creatorMarker = null;
             var routeLine = null;
-            var hasFittedBounds = false;
+            var hasFittedTwoPins = false;
+            var switchedTileFallback = false;
             var lastCoords = { hLat: null, hLng: null, cLat: null, cLng: null };
             var helperAnimFrame = null;
 
@@ -633,7 +686,7 @@ private fun buildLeafletHtml(
                 if (onStep) onStep(targetLatLng);
                 return;
               }
-              var duration = 650;
+              var duration = 600;
               var startTime = performance.now();
               function tick(now) {
                 var t = Math.min(1, (now - startTime) / duration);
@@ -653,10 +706,22 @@ private fun buildLeafletHtml(
             function initMap() {
               if (map || typeof L === 'undefined') return;
               document.getElementById('offline-fallback').style.display = 'none';
-              map = L.map('map', { zoomControl: true, attributionControl: false }).setView(defaultCenter, 15);
-              L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+              map = L.map('map', { zoomControl: true, attributionControl: false }).setView(defaultCenter, 14);
+              var primaryTiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
                 maxZoom: 19
               }).addTo(map);
+              var tileErrors = 0;
+              primaryTiles.on('tileerror', function() {
+                tileErrors += 1;
+                if (!switchedTileFallback && tileErrors >= 2) {
+                  switchedTileFallback = true;
+                  L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+                    subdomains: 'abcd',
+                    maxZoom: 19
+                  }).addTo(map);
+                }
+              });
+              map.whenReady(function() { map.invalidateSize(); });
               if (lastCoords.hLat !== null || lastCoords.cLat !== null) {
                 window.updateTarapurPins(lastCoords.hLat, lastCoords.hLng, lastCoords.cLat, lastCoords.cLng);
               }
@@ -682,9 +747,9 @@ private fun buildLeafletHtml(
               if (pts.length === 2) {
                 map.fitBounds(L.latLngBounds(pts).pad(0.28), { maxZoom: 16, animate: true });
               } else if (pts.length === 1) {
-                map.setView(pts[0], 16, { animate: true });
+                map.setView(pts[0], 15, { animate: true });
               } else {
-                map.setView(defaultCenter, 15, { animate: true });
+                map.setView(defaultCenter, 14, { animate: true });
               }
             };
 
@@ -700,14 +765,14 @@ private fun buildLeafletHtml(
               var helperIcon = L.divIcon({
                 className: '',
                 html: '<div class="pin-helper">H</div>',
-                iconSize: [28, 28],
-                iconAnchor: [14, 14]
+                iconSize: [30, 30],
+                iconAnchor: [15, 15]
               });
               var taskIcon = L.divIcon({
                 className: '',
                 html: '<div class="pin-task">T</div>',
-                iconSize: [28, 28],
-                iconAnchor: [14, 14]
+                iconSize: [30, 30],
+                iconAnchor: [15, 15]
               });
 
               var points = [];
@@ -750,12 +815,13 @@ private fun buildLeafletHtml(
                 } else {
                   routeLine.setLatLngs(points);
                 }
-                if (!hasFittedBounds) {
-                  map.fitBounds(L.latLngBounds(points).pad(0.28), { maxZoom: 16 });
-                  hasFittedBounds = true;
+                if (!hasFittedTwoPins) {
+                  map.fitBounds(L.latLngBounds(points).pad(0.28), { maxZoom: 16, animate: true });
+                  hasFittedTwoPins = true;
                 }
               } else if (points.length === 1) {
-                map.panTo(points[0], { animate: true });
+                hasFittedTwoPins = false;
+                map.setView(points[0], 15, { animate: true });
               }
             };
           </script>
