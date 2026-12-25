@@ -84,7 +84,7 @@ fun ApplyHelperModal(
             }
         )
     }
-    var helperPhone by remember { mutableStateOf(defaultPhone.removePrefix("91")) }
+    var helperPhone by remember { mutableStateOf(TarapurConstants.stripCountryCode91(defaultPhone)) }
     var validationError by remember { mutableStateOf<String?>(null) }
 
     ModalBottomSheet(

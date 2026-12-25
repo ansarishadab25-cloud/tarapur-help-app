@@ -111,7 +111,7 @@ fun CreateTaskWizardSheet(
 
     // Step 2 fields
     var budgetText by remember { mutableStateOf(if (initialCategory == TarapurConstants.CATEGORY_URGENT_BLOOD) "0" else "500") }
-    var whatsappText by remember { mutableStateOf(defaultWhatsapp.removePrefix("91")) }
+    var whatsappText by remember { mutableStateOf(TarapurConstants.stripCountryCode91(defaultWhatsapp)) }
     var selectedEndDate by remember {
         mutableStateOf(if (initialCategory == TarapurConstants.CATEGORY_URGENT_BLOOD) "Urgent • Today" else "Tomorrow")
     }

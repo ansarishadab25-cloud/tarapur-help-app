@@ -28,15 +28,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -55,6 +59,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -127,7 +132,7 @@ fun KycVerificationModal(
         )
     }
     var whatsappNumber by remember {
-        mutableStateOf((profile?.whatsappNumber ?: "").removePrefix("91"))
+        mutableStateOf(TarapurConstants.stripCountryCode91(profile?.whatsappNumber))
     }
     var fullAddress by remember { mutableStateOf(profile?.kycFullAddress ?: "") }
     var primarySkill by remember { mutableStateOf(profile?.kycPrimarySkill ?: "") }
@@ -142,7 +147,7 @@ fun KycVerificationModal(
     }
     var voterIdNumber by remember { mutableStateOf(profile?.kycVoterIdNumber ?: "") }
 
-    // Per-document photo upload previews & Firestore flags
+    // Per-document local photo picker previews (never uploaded to server — privacy-safe local check only)
     var panPhotoUri by remember { mutableStateOf<Uri?>(null) }
     var aadhaarPhotoUri by remember { mutableStateOf<Uri?>(null) }
     var voterIdPhotoUri by remember { mutableStateOf<Uri?>(null) }
@@ -168,7 +173,7 @@ fun KycVerificationModal(
     var verificationMethod by remember {
         mutableStateOf(
             profile?.kycVerificationMethod?.takeIf { it in TarapurConstants.KYC_VERIFICATION_METHODS }
-                ?: "DigiLocker + Aadhaar eSign"
+                ?: "Manual ID"
         )
     }
     var digiLockerStatus by remember {
@@ -192,7 +197,96 @@ fun KycVerificationModal(
                 !profile?.kycAadhaarEsignRef.isNullOrBlank()
         )
     }
+    var showOptionalDigitalFlow by remember {
+        mutableStateOf(
+            digiLockerStatus != TarapurConstants.VERIFY_NOT_STARTED ||
+                aadhaarEsignStatus != TarapurConstants.VERIFY_NOT_STARTED ||
+                digiLockerRef.isNotBlank() ||
+                aadhaarEsignRef.isNotBlank()
+        )
+    }
     var validationError by remember { mutableStateOf<String?>(null) }
+
+    var didSyncInitialProfile by remember { mutableStateOf(profile != null) }
+
+    // Sync live Firestore profile updates into fields that are still blank / unedited so
+    // opening the modal while profile is loading never leaves stale statuses or empty inputs.
+    LaunchedEffect(profile) {
+        if (profile == null) return@LaunchedEffect
+        val firstLoadFromNull = !didSyncInitialProfile
+        if (firstLoadFromNull) {
+            didSyncInitialProfile = true
+            val remoteArea = profile.kycArea?.takeIf { it in TarapurConstants.AREAS }
+                ?: profile.preferredArea.takeIf { it in TarapurConstants.AREAS }
+            if (remoteArea != null) selectedArea = remoteArea
+            val remoteMethod = profile.kycVerificationMethod?.takeIf { it in TarapurConstants.KYC_VERIFICATION_METHODS }
+            if (remoteMethod != null && verificationMethod == "Manual ID") {
+                verificationMethod = remoteMethod
+            }
+            if (profile.digiLockerStatus != TarapurConstants.VERIFY_NOT_STARTED ||
+                profile.aadhaarEsignStatus != TarapurConstants.VERIFY_NOT_STARTED ||
+                !profile.kycDigiLockerRef.isNullOrBlank() ||
+                !profile.kycAadhaarEsignRef.isNullOrBlank()
+            ) {
+                showOptionalDigitalFlow = true
+            }
+        }
+        if (fullName.isBlank()) {
+            fullName = profile.kycFullName?.takeIf { it.isNotBlank() }
+                ?: profile.displayName.takeIf { it.isNotBlank() }
+                ?: fallbackName
+        }
+        if (whatsappNumber.isBlank() && profile.whatsappNumber.isNotBlank()) {
+            whatsappNumber = TarapurConstants.stripCountryCode91(profile.whatsappNumber)
+        }
+        if (fullAddress.isBlank() && !profile.kycFullAddress.isNullOrBlank()) {
+            fullAddress = profile.kycFullAddress
+        }
+        if (primarySkill.isBlank() && !profile.kycPrimarySkill.isNullOrBlank()) {
+            primarySkill = profile.kycPrimarySkill
+        }
+        if (panNumber.isBlank() && !profile.kycPanNumber.isNullOrBlank()) {
+            panNumber = profile.kycPanNumber
+        }
+        if (aadhaarLast4.isBlank()) {
+            val savedAadhaar = profile.kycAadhaarLast4?.takeIf { it.isNotBlank() }
+                ?: if (profile.kycIdType == "Aadhaar Card") profile.kycIdLast4.orEmpty() else ""
+            if (savedAadhaar.isNotBlank()) aadhaarLast4 = savedAadhaar
+        }
+        if (voterIdNumber.isBlank() && !profile.kycVoterIdNumber.isNullOrBlank()) {
+            voterIdNumber = profile.kycVoterIdNumber
+        }
+        if (digiLockerRef.isBlank() && !profile.kycDigiLockerRef.isNullOrBlank()) {
+            digiLockerRef = profile.kycDigiLockerRef
+        }
+        if (aadhaarEsignRef.isBlank() && !profile.kycAadhaarEsignRef.isNullOrBlank()) {
+            aadhaarEsignRef = profile.kycAadhaarEsignRef
+        }
+        val remoteDigi = profile.digiLockerStatus.takeIf { it in TarapurConstants.VERIFICATION_STEP_STATUSES }
+        if (remoteDigi == TarapurConstants.VERIFY_VERIFIED ||
+            (digiLockerStatus == TarapurConstants.VERIFY_NOT_STARTED && remoteDigi != null && remoteDigi != TarapurConstants.VERIFY_NOT_STARTED)
+        ) {
+            digiLockerStatus = remoteDigi
+        }
+        val remoteEsign = profile.aadhaarEsignStatus.takeIf { it in TarapurConstants.VERIFICATION_STEP_STATUSES }
+        if (remoteEsign == TarapurConstants.VERIFY_VERIFIED ||
+            (aadhaarEsignStatus == TarapurConstants.VERIFY_NOT_STARTED && remoteEsign != null && remoteEsign != TarapurConstants.VERIFY_NOT_STARTED)
+        ) {
+            aadhaarEsignStatus = remoteEsign
+        }
+        if (aadhaarEsignStatus == TarapurConstants.VERIFY_SUBMITTED ||
+            aadhaarEsignStatus == TarapurConstants.VERIFY_VERIFIED ||
+            aadhaarEsignRef.isNotBlank()
+        ) {
+            eSignConsentChecked = true
+        }
+    }
+
+    val isCurrentlyVerified = profile?.kycStatus == "VERIFIED"
+    val step1Done = fullName.trim().length >= 2 && whatsappNumber.filter { it.isDigit() }.length >= 10
+    val step2Done = aadhaarLast4.filter { it.isDigit() }.length == 4 ||
+        panNumber.trim().length == 10 ||
+        voterIdNumber.trim().length >= 6
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -236,13 +330,13 @@ fun KycVerificationModal(
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "Profile KYC & Authenticity",
+                            text = "प्रोफ़ाइल KYC सत्यापन",
                             style = MaterialTheme.typography.titleLarge,
                             color = colors.headingAccent,
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
-                            text = "PAN • Aadhaar • Voter ID • DigiLocker • eSign",
+                            text = "आसान 2-स्टेप प्रक्रिया — बस नाम, नंबर और 1 ID",
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.inkSecondary
                         )
@@ -258,6 +352,64 @@ fun KycVerificationModal(
             }
 
             Spacer(Modifier.height(12.dp))
+
+            // Simple 3-Step Visual Progress Strip
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                KycStepPill(
+                    label = "1. जानकारी",
+                    done = step1Done,
+                    modifier = Modifier.weight(1f)
+                )
+                KycStepPill(
+                    label = "2. कोई 1 ID",
+                    done = step2Done,
+                    modifier = Modifier.weight(1f)
+                )
+                KycStepPill(
+                    label = "3. जमा करें",
+                    done = step1Done && step2Done,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // Warning when already VERIFIED so user doesn't accidentally reset their badge
+            if (isCurrentlyVerified) {
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    color = colors.warningBg,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, colors.warningFg.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                        .testTag("kyc_verified_warning_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Warning,
+                            contentDescription = "Warning",
+                            tint = colors.warningFg,
+                            modifier = Modifier
+                                .padding(top = 1.dp)
+                                .size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "आपका KYC पहले से सत्यापित है! अगर आप बदलाव सेव करेंगे, तो Admin की दोबारा जाँच तक आपका बैज 'जाँच में' हो जाएगा।",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.warningFg,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
 
             // Trust & Privacy Info Card
             Surface(
@@ -281,7 +433,7 @@ fun KycVerificationModal(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "Task-based kaam me authenticity ke liye apna PAN, Aadhaar (sirf last 4 digits), aur Voter ID details darj/upload karein, aur DigiLocker / Aadhaar eSign verify karein. Verification status Firestore me surakshit save hota hai.",
+                        text = "आपका डेटा सुरक्षित है: आधार के केवल आख़िरी 4 अंक लिए जाते हैं। कोई भी ID फ़ोटो सर्वर पर अपलोड नहीं होती।",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.inkPrimary
                     )
@@ -292,7 +444,7 @@ fun KycVerificationModal(
 
             // Section 1: Basic Helper Details
             Text(
-                text = "1. Basic Identity Details",
+                text = "1. बुनियादी जानकारी (ज़रूरी)",
                 style = MaterialTheme.typography.titleSmall,
                 color = colors.headingAccent,
                 fontWeight = FontWeight.ExtraBold
@@ -305,7 +457,7 @@ fun KycVerificationModal(
                     if (it.length <= 80) fullName = it
                     validationError = null
                 },
-                label = { Text("Full Legal Name (ID ke anusar)") },
+                label = { Text("पूरा नाम (ID के अनुसार)") },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
@@ -318,10 +470,15 @@ fun KycVerificationModal(
             OutlinedTextField(
                 value = whatsappNumber,
                 onValueChange = { input ->
-                    whatsappNumber = input.filter { it.isDigit() }.take(12)
+                    val digits = input.filter { it.isDigit() }
+                    whatsappNumber = if (digits.length > 10 && digits.startsWith("91")) {
+                        TarapurConstants.stripCountryCode91(digits)
+                    } else {
+                        digits.take(10)
+                    }
                     validationError = null
                 },
-                label = { Text("WhatsApp / Mobile Number") },
+                label = { Text("WhatsApp / मोबाइल नंबर (10 अंक)") },
                 prefix = { Text("+91 ", fontWeight = FontWeight.SemiBold, color = colors.headingAccent) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 singleLine = true,
@@ -336,7 +493,7 @@ fun KycVerificationModal(
             WardDropdownField(
                 selectedWard = selectedArea,
                 onSelectWard = { selectedArea = it },
-                label = "Tarapur Ward / Village (PIN 813221)",
+                label = "तारापुर वार्ड / गाँव (PIN 813221)",
                 testTag = "kyc_ward_dropdown"
             )
 
@@ -348,8 +505,8 @@ fun KycVerificationModal(
                     if (it.length <= 200) fullAddress = it
                     validationError = null
                 },
-                label = { Text("Full Local Address / Landmark") },
-                placeholder = { Text("Mohalla, Gali, Near Landmark, Tarapur 813221") },
+                label = { Text("पूरा पता / पास की पहचान (वैकल्पिक)") },
+                placeholder = { Text("मोहल्ला, गली, लैंडमार्क, तारापुर 813221") },
                 minLines = 2,
                 maxLines = 3,
                 shape = RoundedCornerShape(14.dp),
@@ -366,8 +523,8 @@ fun KycVerificationModal(
                     if (it.length <= 100) primarySkill = it
                     validationError = null
                 },
-                label = { Text("Kaam / Skill (Task Work Category)") },
-                placeholder = { Text("e.g., Electrician, Plumber, Delivery, Driver, General Help") },
+                label = { Text("आपका काम / हुनर (वैकल्पिक)") },
+                placeholder = { Text("जैसे इलेक्ट्रिशियन, प्लंबर, डिलीवरी, ड्राइवर, मदद") },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
@@ -387,14 +544,14 @@ fun KycVerificationModal(
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "2. Government IDs — Enter & Upload",
+                    text = "2. पहचान पत्र (कोई 1 ID ज़रूरी)",
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.headingAccent,
                     fontWeight = FontWeight.ExtraBold
                 )
             }
             Text(
-                text = "PAN Card, Aadhaar Card (last 4 masked) aur Voter ID me se kam se kam 1 ID zaroori hai. Zero-permission Photo Picker se har document ki photo attach kar sakte hain.",
+                text = "आधार (सिर्फ़ आख़िरी 4 अंक), PAN या Voter ID में से कोई एक भरें। फ़ोटो चुनना वैकल्पिक है — फ़ोटो केवल आपके फ़ोन में ही रहती है।",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkSecondary
             )
@@ -403,11 +560,11 @@ fun KycVerificationModal(
 
             // 2A. PAN Card
             KycDocumentUploadCard(
-                title = "PAN Card",
-                subtitle = "10-character Permanent Account Number",
+                title = "PAN कार्ड",
+                subtitle = "10 अक्षर/अंक का PAN नंबर",
                 isUploaded = panDocUploaded,
                 previewUri = panPhotoUri,
-                uploadButtonLabel = if (panDocUploaded) "PAN Photo Uploaded ✓ (Tap to replace)" else "Upload PAN Card Photo",
+                uploadButtonLabel = if (panDocUploaded) "फ़ोटो चुना गया ✓ (बदलने के लिए टैप करें)" else "PAN फ़ोटो चुनें (वैकल्पिक — सिर्फ़ फ़ोन में)",
                 uploadButtonTestTag = "kyc_upload_pan_button",
                 onPickDocument = {
                     panPickerLauncher.launch(
@@ -421,8 +578,8 @@ fun KycVerificationModal(
                         panNumber = input.uppercase().filter { it.isLetterOrDigit() }.take(10)
                         validationError = null
                     },
-                    label = { Text("PAN Card Number (10-char)") },
-                    placeholder = { Text("e.g., ABCDE1234F") },
+                    label = { Text("PAN नंबर (10 अक्षर)") },
+                    placeholder = { Text("जैसे ABCDE1234F") },
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
@@ -436,11 +593,11 @@ fun KycVerificationModal(
 
             // 2B. Aadhaar Card (Last 4 Digits Masked)
             KycDocumentUploadCard(
-                title = "Aadhaar Card (Privacy-Safe Masked)",
-                subtitle = "Suraksha ke liye sirf aakhiri 4 digits save hote hain",
+                title = "आधार कार्ड (सुरक्षित मास्क)",
+                subtitle = "सिर्फ़ आख़िरी 4 अंक ही सेव होते हैं",
                 isUploaded = aadhaarDocUploaded,
                 previewUri = aadhaarPhotoUri,
-                uploadButtonLabel = if (aadhaarDocUploaded) "Aadhaar Photo Uploaded ✓ (Tap to replace)" else "Upload Masked Aadhaar Photo",
+                uploadButtonLabel = if (aadhaarDocUploaded) "फ़ोटो चुना गया ✓ (बदलने के लिए टैप करें)" else "आधार फ़ोटो चुनें (वैकल्पिक — सिर्फ़ फ़ोन में)",
                 uploadButtonTestTag = "kyc_upload_aadhaar_button",
                 onPickDocument = {
                     aadhaarPickerLauncher.launch(
@@ -454,7 +611,7 @@ fun KycVerificationModal(
                         aadhaarLast4 = input.filter { it.isDigit() }.take(4)
                         validationError = null
                     },
-                    label = { Text("Aadhaar Card — Last 4 Digits") },
+                    label = { Text("आधार के आख़िरी 4 अंक") },
                     prefix = { Text("XXXX-XXXX-", fontWeight = FontWeight.SemiBold, color = colors.inkSecondary) },
                     placeholder = { Text("4829") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -470,11 +627,11 @@ fun KycVerificationModal(
 
             // 2C. Voter ID (EPIC)
             KycDocumentUploadCard(
-                title = "Voter ID (EPIC Card)",
-                subtitle = "Election Commission Voter Photo Identity Card",
+                title = "वोटर ID (EPIC कार्ड)",
+                subtitle = "चुनाव आयोग पहचान पत्र संख्या",
                 isUploaded = voterIdDocUploaded,
                 previewUri = voterIdPhotoUri,
-                uploadButtonLabel = if (voterIdDocUploaded) "Voter ID Photo Uploaded ✓ (Tap to replace)" else "Upload Voter ID Photo",
+                uploadButtonLabel = if (voterIdDocUploaded) "फ़ोटो चुना गया ✓ (बदलने के लिए टैप करें)" else "वोटर ID फ़ोटो चुनें (वैकल्पिक — सिर्फ़ फ़ोन में)",
                 uploadButtonTestTag = "kyc_upload_voter_id_button",
                 onPickDocument = {
                     voterIdPickerLauncher.launch(
@@ -488,8 +645,8 @@ fun KycVerificationModal(
                         voterIdNumber = input.uppercase().filter { it.isLetterOrDigit() || it == '/' || it == '-' }.take(20)
                         validationError = null
                     },
-                    label = { Text("Voter ID / EPIC Number") },
-                    placeholder = { Text("e.g., BR/14/164/012345 or ABC1234567") },
+                    label = { Text("वोटर ID / EPIC नंबर") },
+                    placeholder = { Text("जैसे ABC1234567") },
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
@@ -499,31 +656,62 @@ fun KycVerificationModal(
                 )
             }
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(16.dp))
 
-            // Section 3: DigiLocker & Aadhaar eSign Verification Flow (Persisted to Firestore)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Filled.Fingerprint,
-                    contentDescription = null,
-                    tint = colors.headingAccent,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "3. DigiLocker & Aadhaar eSign Flow",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.headingAccent,
-                    fontWeight = FontWeight.ExtraBold
-                )
+            // Section 3 (Collapsible Optional): DigiLocker & Aadhaar eSign Verification Flow
+            Surface(
+                color = colors.subtleSurface,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, colors.cardBorder, RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable { showOptionalDigitalFlow = !showOptionalDigitalFlow }
+                    .testTag("kyc_optional_digital_toggle")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Fingerprint,
+                            contentDescription = null,
+                            tint = colors.headingAccent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = "DigiLocker / Aadhaar eSign (वैकल्पिक)",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.headingAccent,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = "सिर्फ़ एक्स्ट्रा भरोसे के लिए — इसके बिना भी KYC जमा हो जाएगा",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.inkSecondary
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = if (showOptionalDigitalFlow) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        contentDescription = if (showOptionalDigitalFlow) "Hide optional verification" else "Show optional verification",
+                        tint = colors.headingAccent
+                    )
+                }
             }
-            Text(
-                text = "Official portals se apna verification flow complete karein. Har step ka status Firestore me live save hota hai.",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.inkSecondary
-            )
 
-            Spacer(Modifier.height(8.dp))
+            AnimatedVisibility(visible = showOptionalDigitalFlow) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.height(10.dp))
 
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -574,13 +762,13 @@ fun KycVerificationModal(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Step A: DigiLocker Verification",
+                                text = "स्टेप A: DigiLocker सत्यापन",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = colors.headingAccent,
                                 fontWeight = FontWeight.ExtraBold
                             )
                             Text(
-                                text = "Issued PAN / Aadhaar / Voter ID verify karein",
+                                text = "PAN / आधार / वोटर ID की पुष्टि करें",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.inkSecondary
                             )
@@ -610,7 +798,7 @@ fun KycVerificationModal(
                                     digiLockerRef.trim().ifBlank { null },
                                     null,
                                     nextMethod,
-                                    "DigiLocker verification initiated! Wapas aakar Reference ID darj karein."
+                                    "DigiLocker शुरू हुआ! वापस आकर Reference ID यहाँ भरें।"
                                 )
                             }
                             ExternalIntentHelper.openOfficialPortal(context, TarapurConstants.DIGILOCKER_PORTAL_URL)
@@ -631,7 +819,7 @@ fun KycVerificationModal(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "Launch DigiLocker (digilocker.gov.in)",
+                            text = "DigiLocker खोलें (digilocker.gov.in)",
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.headingAccent,
                             fontWeight = FontWeight.ExtraBold,
@@ -649,8 +837,8 @@ fun KycVerificationModal(
                             }
                             validationError = null
                         },
-                        label = { Text("DigiLocker Issued Doc URI / Ref ID") },
-                        placeholder = { Text("e.g., in.gov.uidai-ADHAR-xxxx / DigiLocker Ref") },
+                        label = { Text("DigiLocker Doc URI / रेफ़रेंस ID") },
+                        placeholder = { Text("जैसे in.gov.uidai-ADHAR-xxxx") },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
@@ -682,13 +870,13 @@ fun KycVerificationModal(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Step B: Aadhaar eSign Verification",
+                                text = "स्टेप B: Aadhaar eSign सत्यापन",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = colors.headingAccent,
                                 fontWeight = FontWeight.ExtraBold
                             )
                             Text(
-                                text = "UIDAI myAadhaar e-KYC aur C-DAC Aadhaar eSign",
+                                text = "UIDAI myAadhaar e-KYC व C-DAC eSign",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.inkSecondary
                             )
@@ -722,7 +910,7 @@ fun KycVerificationModal(
                                         null,
                                         aadhaarEsignRef.trim().ifBlank { null },
                                         nextMethod,
-                                        "myAadhaar e-KYC initiated! Ref ID wapas aakar darj karein."
+                                        "myAadhaar e-KYC शुरू हुआ! वापस आकर Reference ID भरें।"
                                     )
                                 }
                                 ExternalIntentHelper.openOfficialPortal(context, TarapurConstants.UIDAI_MYAADHAAR_URL)
@@ -773,7 +961,7 @@ fun KycVerificationModal(
                                         null,
                                         aadhaarEsignRef.trim().ifBlank { null },
                                         nextMethod,
-                                        "Aadhaar eSign initiated! Transaction ID wapas aakar darj karein."
+                                        "Aadhaar eSign शुरू हुआ! वापस आकर Transaction ID भरें।"
                                     )
                                 }
                                 ExternalIntentHelper.openOfficialPortal(context, TarapurConstants.AADHAAR_ESIGN_PORTAL_URL)
@@ -813,8 +1001,8 @@ fun KycVerificationModal(
                             }
                             validationError = null
                         },
-                        label = { Text("Aadhaar eSign Transaction / VID Ref ID") },
-                        placeholder = { Text("e.g., eSign Txn ID or UIDAI VID Ref") },
+                        label = { Text("Aadhaar eSign Transaction / VID रेफ़रेंस") },
+                        placeholder = { Text("जैसे eSign Txn ID या UIDAI VID Ref") },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
@@ -857,11 +1045,13 @@ fun KycVerificationModal(
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = "Aadhaar eSign Self-Declaration: Main sweekar karta/karti hoon ki upar di gayi PAN, Aadhaar (last 4), aur Voter ID details sahi hain aur task-based kaam me authenticity verify karne ke liye upyog ki ja sakti hain.",
+                            text = "स्व-घोषणा: ऊपर भरी गई मेरी ID जानकारी (PAN, आधार के आख़िरी 4 अंक या वोटर ID) सही है और मदद वाले कामों की जाँच के लिए उपयोग की जा सकती है।",
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.inkPrimary
                         )
                     }
+                }
+            }
                 }
             }
 
@@ -889,22 +1079,22 @@ fun KycVerificationModal(
 
                     when {
                         cleanName.length < 2 -> {
-                            validationError = "Kripya apna pura legal naam darj karein."
+                            validationError = "कृपया अपना पूरा नाम लिखें।"
                         }
-                        cleanDigits.length < 10 -> {
-                            validationError = "Kripya sahi 10-digit WhatsApp / mobile number darj karein."
+                        cleanDigits.length !in 10..15 -> {
+                            validationError = "कृपया सही 10 अंकों का WhatsApp / मोबाइल नंबर लिखें।"
                         }
                         cleanAadhaar.isEmpty() && cleanPan.isEmpty() && cleanVoter.isEmpty() -> {
-                            validationError = "Kam se kam 1 ID (PAN Card, Aadhaar last 4, ya Voter ID) darj karein."
+                            validationError = "कम से कम 1 ID (आधार के आख़िरी 4 अंक, PAN या वोटर ID) भरें।"
                         }
                         cleanAadhaar.isNotEmpty() && cleanAadhaar.length != 4 -> {
-                            validationError = "Aadhaar ke theek aakhiri 4 ank (digits) darj karein."
+                            validationError = "आधार के केवल आख़िरी 4 अंक लिखें।"
                         }
                         cleanPan.isNotEmpty() && !cleanPan.matches(Regex("^[A-Z]{5}[0-9]{4}[A-Z]$")) -> {
-                            validationError = "PAN format galat hai — 10 akshar darj karein (jaise ABCDE1234F)."
+                            validationError = "PAN नंबर सही नहीं है — 10 अक्षर/अंक लिखें (जैसे ABCDE1234F)।"
                         }
                         cleanVoter.isNotEmpty() && !cleanVoter.matches(Regex("^[A-Z0-9/-]{6,20}$")) -> {
-                            validationError = "Voter ID (EPIC) 6 se 20 akshar/ank ka hona chahiye."
+                            validationError = "वोटर ID (EPIC) 6 से 20 अक्षर/अंक का होना चाहिए।"
                         }
                         else -> {
                             val resolvedDigiStatus = when {
@@ -958,7 +1148,7 @@ fun KycVerificationModal(
                     )
                 } else {
                     Text(
-                        text = "Save & Submit Profile KYC",
+                        text = if (isCurrentlyVerified) "दोबारा जाँच के लिए भेजें" else "KYC सेव करें और जमा करें",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -1021,7 +1211,7 @@ private fun KycDocumentUploadCard(
                     shape = RoundedCornerShape(50)
                 ) {
                     Text(
-                        text = if (isUploaded) "Uploaded ✓" else "Optional",
+                        text = if (isUploaded) "फ़ोटो चुना ✓" else "वैकल्पिक",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isUploaded) colors.successFg else colors.inkSecondary,
                         fontWeight = FontWeight.Bold,
@@ -1078,6 +1268,48 @@ private fun KycDocumentUploadCard(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun KycStepPill(
+    label: String,
+    done: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalTarapurColors.current
+    Surface(
+        color = if (done) colors.successBg else colors.subtleSurface,
+        shape = RoundedCornerShape(50),
+        modifier = modifier.border(
+            1.dp,
+            if (done) colors.successFg.copy(alpha = 0.35f) else colors.cardBorder,
+            RoundedCornerShape(50)
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            if (done) {
+                Icon(
+                    imageVector = Icons.Filled.CheckCircle,
+                    contentDescription = null,
+                    tint = colors.successFg,
+                    modifier = Modifier.size(13.dp)
+                )
+                Spacer(Modifier.width(4.dp))
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (done) colors.successFg else colors.inkSecondary,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

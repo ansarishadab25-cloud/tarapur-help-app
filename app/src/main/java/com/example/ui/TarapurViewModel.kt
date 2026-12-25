@@ -2022,13 +2022,22 @@ class TarapurViewModel(
                 aadhaarEsignStatus = aadhaarEsignStatus,
                 digiLockerRef = digiLockerRef,
                 aadhaarEsignRef = aadhaarEsignRef,
-                verificationMethod = verificationMethod
+                verificationMethod = verificationMethod,
+                fallbackDisplayName = authDisplayName,
+                fallbackEmail = authEmail
             ).onSuccess {
                 if (!feedbackMessage.isNullOrBlank()) {
                     _snackbarMessages.tryEmit(feedbackMessage)
                 }
             }.onFailure { err ->
-                _snackbarMessages.tryEmit(err.message ?: "Could not save verification status.")
+                val msg = if (err is FirebaseFirestoreException &&
+                    err.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+                ) {
+                    "अनुमति नहीं मिली — कृपया दोबारा लॉगिन करें।"
+                } else {
+                    err.message ?: "वेरिफ़िकेशन स्टेटस सेव नहीं हो सका।"
+                }
+                _snackbarMessages.tryEmit(msg)
             }
         }
     }
@@ -2076,10 +2085,17 @@ class TarapurViewModel(
             )
             _isSubmitting.value = false
             result.onSuccess {
-                _snackbarMessages.tryEmit("Profile KYC & Verification details saved! Admin approval ke baad Verified Badge active hoga.")
+                _snackbarMessages.tryEmit("KYC जानकारी सेव हो गई! Admin जाँच के बाद आपका Verified बैज चालू होगा।")
                 onSuccess()
             }.onFailure { err ->
-                _snackbarMessages.tryEmit(err.message ?: "Could not submit KYC details.")
+                val msg = if (err is FirebaseFirestoreException &&
+                    err.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+                ) {
+                    "KYC सेव करने की अनुमति नहीं मिली — कृपया सही जानकारी भरें या दोबारा लॉगिन करें।"
+                } else {
+                    err.message ?: "KYC जानकारी सेव नहीं हो सकी। दोबारा कोशिश करें।"
+                }
+                _snackbarMessages.tryEmit(msg)
             }
         }
     }

@@ -129,13 +129,31 @@ class TarapurRepository(
         return try {
             val uid = requireUserId()
             check(uid == userId) { "Refusing cross-user write." }
-            require(area in TarapurConstants.AREAS) { "Invalid Tarapur area." }
-            db.collection("users").document(uid).update(
-                mapOf(
-                    "preferredArea" to area,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            require(area in TarapurConstants.AREAS) { "कृपया सही तारापुर इलाका चुनें।" }
+            val docRef = db.collection("users").document(uid)
+            val snap = docRef.get().await()
+            if (snap.exists()) {
+                docRef.update(
+                    mapOf(
+                        "preferredArea" to area,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "displayName" to (auth.currentUser?.displayName?.trim()?.ifBlank { null } ?: "Tarapur Resident").take(80),
+                        "email" to (auth.currentUser?.email?.trim().orEmpty()).take(120),
+                        "preferredArea" to area,
+                        "whatsappNumber" to "",
+                        "kycStatus" to "UNVERIFIED",
+                        "blocked" to false,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -201,7 +219,9 @@ class TarapurRepository(
         aadhaarEsignStatus: String? = null,
         digiLockerRef: String? = null,
         aadhaarEsignRef: String? = null,
-        verificationMethod: String? = null
+        verificationMethod: String? = null,
+        fallbackDisplayName: String = "Tarapur Resident",
+        fallbackEmail: String = ""
     ): Result<Unit> {
         val path = "users/$userId"
         return try {
@@ -212,10 +232,33 @@ class TarapurRepository(
                 TarapurConstants.VERIFY_INITIATED,
                 TarapurConstants.VERIFY_SUBMITTED
             )
+            val safeDigiStatus = digiLockerStatus?.takeIf { it in ownerAllowed }
+            val safeEsignStatus = aadhaarEsignStatus?.takeIf { it in ownerAllowed }
+            val safeDigiRef = digiLockerRef?.trim()?.take(100)
+            val safeEsignRef = aadhaarEsignRef?.trim()?.take(100)
+            val safeMethod = verificationMethod?.takeIf { it in TarapurConstants.KYC_VERIFICATION_METHODS }
+
             val docRef = db.collection("users").document(uid)
             val existing = docRef.get().await()
             if (!existing.exists()) {
-                return Result.failure(IllegalStateException("Profile not initialized yet."))
+                val payload = mutableMapOf<String, Any>(
+                    "userId" to uid,
+                    "displayName" to fallbackDisplayName.trim().ifBlank { "Tarapur Resident" }.take(80),
+                    "email" to (fallbackEmail.trim().ifBlank { auth.currentUser?.email.orEmpty() }).take(120),
+                    "preferredArea" to TarapurConstants.AREAS.first(),
+                    "whatsappNumber" to "",
+                    "kycStatus" to "UNVERIFIED",
+                    "blocked" to false,
+                    "digiLockerStatus" to (safeDigiStatus ?: TarapurConstants.VERIFY_NOT_STARTED),
+                    "aadhaarEsignStatus" to (safeEsignStatus ?: TarapurConstants.VERIFY_NOT_STARTED),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (!safeDigiRef.isNullOrBlank()) payload["kycDigiLockerRef"] = safeDigiRef
+                if (!safeEsignRef.isNullOrBlank()) payload["kycAadhaarEsignRef"] = safeEsignRef
+                if (safeMethod != null) payload["kycVerificationMethod"] = safeMethod
+                docRef.set(payload).await()
+                return Result.success(Unit)
             }
             val currentDigi = existing.getString("digiLockerStatus") ?: TarapurConstants.VERIFY_NOT_STARTED
             val currentEsign = existing.getString("aadhaarEsignStatus") ?: TarapurConstants.VERIFY_NOT_STARTED
@@ -223,20 +266,20 @@ class TarapurRepository(
             val updates = mutableMapOf<String, Any>(
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-            if (digiLockerStatus != null && currentDigi != TarapurConstants.VERIFY_VERIFIED && digiLockerStatus in ownerAllowed) {
-                updates["digiLockerStatus"] = digiLockerStatus
+            if (safeDigiStatus != null && currentDigi != TarapurConstants.VERIFY_VERIFIED) {
+                updates["digiLockerStatus"] = safeDigiStatus
             }
-            if (aadhaarEsignStatus != null && currentEsign != TarapurConstants.VERIFY_VERIFIED && aadhaarEsignStatus in ownerAllowed) {
-                updates["aadhaarEsignStatus"] = aadhaarEsignStatus
+            if (safeEsignStatus != null && currentEsign != TarapurConstants.VERIFY_VERIFIED) {
+                updates["aadhaarEsignStatus"] = safeEsignStatus
             }
-            if (digiLockerRef != null) {
-                updates["kycDigiLockerRef"] = digiLockerRef.trim().take(100)
+            if (safeDigiRef != null) {
+                updates["kycDigiLockerRef"] = safeDigiRef
             }
-            if (aadhaarEsignRef != null) {
-                updates["kycAadhaarEsignRef"] = aadhaarEsignRef.trim().take(100)
+            if (safeEsignRef != null) {
+                updates["kycAadhaarEsignRef"] = safeEsignRef
             }
-            if (verificationMethod != null && verificationMethod in TarapurConstants.KYC_VERIFICATION_METHODS) {
-                updates["kycVerificationMethod"] = verificationMethod
+            if (safeMethod != null) {
+                updates["kycVerificationMethod"] = safeMethod
             }
             docRef.update(updates).await()
             Result.success(Unit)
@@ -286,27 +329,27 @@ class TarapurRepository(
                 "Manual ID"
             }
 
-            require(cleanName.length in 2..80) { "Kripya apna pura naam (2-80 akshar) darj karein." }
-            require(area in TarapurConstants.AREAS) { "Kripya sahi Tarapur Ward / Area chunein." }
-            require(cleanPhone.length in 10..15) { "Kripya sahi 10-digit WhatsApp / Mobile number darj karein." }
+            require(cleanName.length in 2..80) { "कृपया अपना पूरा नाम (2 से 80 अक्षर) लिखें।" }
+            require(area in TarapurConstants.AREAS) { "कृपया सही तारापुर वार्ड / इलाका चुनें।" }
+            require(cleanPhone.length in 10..15) { "कृपया सही 10 अंकों का मोबाइल / WhatsApp नंबर लिखें।" }
 
             if (cleanAadhaar4.isNotEmpty()) {
                 require(cleanAadhaar4.matches(Regex("^[0-9]{4}$"))) {
-                    "Aadhaar ke sirf aakhiri 4 ank (digits) darj karein."
+                    "आधार के केवल आख़िरी 4 अंक लिखें।"
                 }
             }
             if (cleanPan.isNotEmpty()) {
                 require(cleanPan.matches(Regex("^[A-Z]{5}[0-9]{4}[A-Z]$"))) {
-                    "Sahi 10-akshar ka PAN number darj karein (jaise ABCDE1234F)."
+                    "PAN नंबर सही नहीं है — 10 अक्षर/अंक लिखें (जैसे ABCDE1234F)।"
                 }
             }
             if (cleanVoter.isNotEmpty()) {
                 require(cleanVoter.matches(Regex("^[A-Z0-9/-]{6,20}$"))) {
-                    "Sahi Voter ID (EPIC) number darj karein (6-20 akshar/ank)."
+                    "Voter ID (EPIC) नंबर 6 से 20 अक्षर/अंक का होना चाहिए।"
                 }
             }
             require(cleanAadhaar4.isNotEmpty() || cleanPan.isNotEmpty() || cleanVoter.isNotEmpty()) {
-                "Kam se kam ek ID (Aadhaar last 4, PAN Card ya Voter ID) darj karein."
+                "कम से कम 1 ID (आधार के आख़िरी 4 अंक, PAN या Voter ID) भरें।"
             }
 
             // Backward-compatible primary ID summary fields

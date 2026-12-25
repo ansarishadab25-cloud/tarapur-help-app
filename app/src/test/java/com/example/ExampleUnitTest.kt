@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.auth.isValidGoogleWebClientId
+import com.example.data.TarapurConstants
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -24,5 +25,22 @@ class ExampleUnitTest {
     assertFalse(isValidGoogleWebClientId(""))
     assertFalse(isValidGoogleWebClientId("123456789012-placeholder.apps.googleusercontent.com"))
     assertFalse(isValidGoogleWebClientId("default_web_client_id"))
+  }
+
+  @Test
+  fun stripCountryCode91_preserves10DigitNumbersStartingWith91() {
+    assertEquals("9123456789", TarapurConstants.stripCountryCode91("9123456789"))
+    assertEquals("9876543210", TarapurConstants.stripCountryCode91("919876543210"))
+    assertEquals("9876543210", TarapurConstants.stripCountryCode91("+91 98765-43210"))
+    assertEquals("9876543210", TarapurConstants.stripCountryCode91("9876543210"))
+    assertEquals("", TarapurConstants.stripCountryCode91(null))
+  }
+
+  @Test
+  fun verificationStatusLabel_returnsClearHindiLabels() {
+    assertEquals("सत्यापित ✓", TarapurConstants.verificationStatusLabel(TarapurConstants.VERIFY_VERIFIED))
+    assertEquals("जाँच में", TarapurConstants.verificationStatusLabel(TarapurConstants.VERIFY_SUBMITTED))
+    assertEquals("शुरू हुआ", TarapurConstants.verificationStatusLabel(TarapurConstants.VERIFY_INITIATED))
+    assertEquals("बाकी है", TarapurConstants.verificationStatusLabel(TarapurConstants.VERIFY_NOT_STARTED))
   }
 }
