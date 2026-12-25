@@ -213,7 +213,15 @@ fun CommunityForumScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
-                        .background(DeepForestGreen)
+                        .background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                listOf(
+                                    androidx.compose.ui.graphics.Color(0xFF062016),
+                                    androidx.compose.ui.graphics.Color(0xFF0D3525),
+                                    androidx.compose.ui.graphics.Color(0xFF134632)
+                                )
+                            )
+                        )
                         .statusBarsPadding()
                         .padding(horizontal = 18.dp, vertical = 16.dp)
                 ) {

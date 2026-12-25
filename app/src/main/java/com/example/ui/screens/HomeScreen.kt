@@ -86,8 +86,11 @@ import com.example.data.TarapurConstants
 import com.example.data.UserProfile
 import com.example.ui.AutoLiveUpdatesUiState
 import com.example.ui.UiState
+import com.example.ui.components.FriendlyCategoryVisuals
 import com.example.ui.components.HomeLiveOfficialUpdatesTicker
+import com.example.ui.components.LivePulseDot
 import com.example.ui.components.WardPickerBottomSheet
+import com.example.ui.components.bouncyClickable
 import androidx.compose.ui.graphics.Color
 import com.example.ui.theme.BrightLimeGreen
 import com.example.ui.theme.DeepForestGreen
@@ -164,24 +167,24 @@ fun HomeScreen(
             // 1. Deep Forest Green Top Bar + SOS Quick Action + Overlapping Hero Card
             item {
                 Box(modifier = Modifier.fillMaxWidth()) {
-                    // Forest Green backdrop extending behind top of hero card
+                    // Forest Green backdrop with subtle decorative lime aura circles
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(232.dp)
+                            .height(238.dp)
                             .clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        DeepForestGreen,
-                                        com.example.ui.theme.ForestSurface,
-                                        ForestCardDark
+                                        Color(0xFF062016),
+                                        Color(0xFF0D3525),
+                                        Color(0xFF134632)
                                     )
                                 )
                             )
                             .border(
                                 width = 1.dp,
-                                color = BrightLimeGreen.copy(alpha = if (colors.isDark) 0.16f else 0.10f),
+                                color = BrightLimeGreen.copy(alpha = if (colors.isDark) 0.18f else 0.12f),
                                 shape = RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
                             )
                     )
@@ -206,7 +209,7 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .size(38.dp)
                                         .clip(CircleShape)
-                                        .background(BrightLimeGreen.copy(alpha = 0.16f)),
+                                        .background(BrightLimeGreen.copy(alpha = 0.18f)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
@@ -241,7 +244,7 @@ fun HomeScreen(
                             IconButton(
                                 onClick = { onToggleDarkMode(!isDarkMode) },
                                 modifier = Modifier
-                                    .size(48.dp)
+                                    .size(44.dp)
                                     .testTag("home_theme_toggle_button")
                             ) {
                                 Box(
@@ -269,7 +272,7 @@ fun HomeScreen(
                                 shape = RoundedCornerShape(50),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
-                                    .clickable(onClick = onOpenProfile)
+                                    .bouncyClickable(onClick = onOpenProfile)
                                     .testTag("home_profile_chip")
                             ) {
                                 Row(
@@ -279,29 +282,29 @@ fun HomeScreen(
                                     Icon(
                                         imageVector = Icons.Filled.VerifiedUser,
                                         contentDescription = if (isGuest) "Login or Sign Up" else "Profile KYC status",
-                                        tint = if (isKycDone) BrightLimeGreen else PureWhite.copy(alpha = 0.82f),
+                                        tint = if (isKycDone) BrightLimeGreen else PureWhite.copy(alpha = 0.85f),
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Spacer(Modifier.width(4.dp))
                                     Text(
                                         text = when {
-                                            isGuest -> "Login"
+                                            isGuest -> "लॉगिन"
                                             isVerified -> "Verified"
-                                            isKycDone -> "KYC Sent"
-                                            else -> "Verify"
+                                            isKycDone -> "जाँच में"
+                                            else -> "KYC"
                                         },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = PureWhite,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
 
-                            // Discreet Top-Right Admin Shield Button (48dp touch target)
+                            // Discreet Top-Right Admin Shield Button
                             IconButton(
                                 onClick = onAdminShieldClick,
                                 modifier = Modifier
-                                    .size(48.dp)
+                                    .size(44.dp)
                                     .testTag("home_admin_shield_button")
                             ) {
                                 Box(
@@ -324,61 +327,77 @@ fun HomeScreen(
 
                         Spacer(Modifier.height(10.dp))
 
-                        // Emergency SOS Action Button
-                        Surface(
-                            color = Color(0xFFC62828),
-                            shape = RoundedCornerShape(16.dp),
-                            shadowElevation = 3.dp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .border(1.dp, PureWhite.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable(onClick = onOpenSosSheet)
-                                .testTag("home_sos_button")
+                        // Friendly greeting + Compact Emergency SOS pill side-by-side (saves vertical clutter)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "नमस्ते, तारापुर! 👋",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = PureWhite,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text(
+                                    text = "सब कुछ एक टैप में, बिल्कुल आसान",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = PureWhite.copy(alpha = 0.78f)
+                                )
+                            }
+
+                            Spacer(Modifier.width(10.dp))
+
+                            Surface(
+                                color = Color(0xFFDC2626),
+                                shape = RoundedCornerShape(50),
+                                shadowElevation = 4.dp,
+                                modifier = Modifier
+                                    .heightIn(min = 44.dp)
+                                    .border(1.dp, PureWhite.copy(alpha = 0.35f), RoundedCornerShape(50))
+                                    .clip(RoundedCornerShape(50))
+                                    .bouncyClickable(onClick = onOpenSosSheet)
+                                    .testTag("home_sos_button")
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(PureWhite.copy(alpha = 0.22f)),
-                                    contentAlignment = Alignment.Center
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    LivePulseDot(
+                                        color = PureWhite,
+                                        dotSize = 4.5.dp
+                                    )
+                                    Spacer(Modifier.width(3.dp))
                                     Icon(
                                         imageVector = Icons.Filled.Emergency,
                                         contentDescription = stringResource(R.string.action_sos_emergency),
                                         tint = PureWhite,
                                         modifier = Modifier.size(16.dp)
                                     )
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                Column {
-                                    Text(
-                                        text = stringResource(R.string.action_sos_emergency),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = PureWhite,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "112 • 102 • 101",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = PureWhite.copy(alpha = 0.88f),
-                                        maxLines = 1
-                                    )
+                                    Spacer(Modifier.width(5.dp))
+                                    Column {
+                                        Text(
+                                            text = "SOS • 112",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = PureWhite,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = "आपात मदद",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = PureWhite.copy(alpha = 0.90f),
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
                             }
                         }
 
                         Spacer(Modifier.height(12.dp))
 
-                        // Bright Lime Green (#BFE85A) Hero Card
+                        // Vibrant Hero Card with 2x2 colorful tiles
                         HeroNeedHelpCard(
                             onCategoryClick = { category -> onOpenCreateTask(category) },
                             onCreateTaskClick = { onOpenCreateTask(TarapurConstants.CATEGORY_QUICK_HELP) }
@@ -387,7 +406,132 @@ fun HomeScreen(
                 }
             }
 
-            // 1.25 Live Official Updates Ticker (Tarapur NP, Munger NIC, Bihar Bhumi, Scholarship, Munger Univ, Bharti)
+            // 1.25 Compact 2-Column Colorful Shortcut Row (replaces 2 tall stacked banners!)
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(top = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Left: Sarkari Updates shortcut
+                    Surface(
+                        color = if (colors.isDark) Color(0xFF0E3426) else Color(0xFFE6F7EE),
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .border(
+                                1.2.dp,
+                                if (colors.isDark) BrightLimeGreen.copy(alpha = 0.35f) else Color(0xFF86EFAC),
+                                RoundedCornerShape(20.dp)
+                            )
+                            .clip(RoundedCornerShape(20.dp))
+                            .bouncyClickable { onOpenSarkariSection(12) }
+                            .testTag("home_sarkari_updates_gov_banner")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFF059669)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.AccountBalance,
+                                    contentDescription = stringResource(R.string.sarkari_updates_home_shortcut_title),
+                                    tint = PureWhite,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.sarkari_updates_home_shortcut_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.headingAccent,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = stringResource(R.string.sarkari_updates_home_shortcut_subtitle),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.inkSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    // Right: Offline Guide shortcut
+                    Surface(
+                        color = if (isOnline) {
+                            if (colors.isDark) Color(0xFF132A40) else Color(0xFFEFF6FF)
+                        } else {
+                            colors.warningBg
+                        },
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .border(
+                                1.2.dp,
+                                if (isOnline) {
+                                    if (colors.isDark) Color(0xFF3B82F6).copy(alpha = 0.45f) else Color(0xFF93C5FD)
+                                } else {
+                                    colors.warningFg.copy(alpha = 0.55f)
+                                },
+                                RoundedCornerShape(20.dp)
+                            )
+                            .clip(RoundedCornerShape(20.dp))
+                            .bouncyClickable(onClick = onOpenOfflineGuide)
+                            .testTag("home_offline_guide_banner")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isOnline) Color(0xFF2563EB) else colors.warningFg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isOnline) Icons.Filled.DownloadDone else Icons.Filled.CloudOff,
+                                    contentDescription = "Offline Guide",
+                                    tint = PureWhite,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Text(
+                                text = if (isOnline) "ऑफलाइन गाइड" else "इंटरनेट बंद!",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (isOnline) {
+                                    if (colors.isDark) Color(0xFF93C5FD) else Color(0xFF1D4ED8)
+                                } else {
+                                    colors.warningFg
+                                },
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (isOnline) "बिना नेट नंबर व जानकारी" else "यहाँ से देखें ऑफलाइन",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isOnline) colors.inkSecondary else colors.warningFg.copy(alpha = 0.9f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 1.35 Live Official Updates Ticker
             item {
                 HomeLiveOfficialUpdatesTicker(
                     state = autoLiveUpdatesState,
@@ -396,154 +540,11 @@ fun HomeScreen(
                     onOpenOfficialSource = { url -> ExternalIntentHelper.openOfficialPortal(context, url) },
                     modifier = Modifier
                         .padding(horizontal = 16.dp)
-                        .padding(top = 6.dp, bottom = 4.dp)
+                        .padding(top = 10.dp, bottom = 2.dp)
                 )
             }
 
-            // 1.35 Dedicated Tarapur Sarkari Updates (.gov.in & .nic.in Only) Quick Access Strip
-            item {
-                Surface(
-                    color = colors.cardSurface,
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .padding(top = 4.dp)
-                        .border(1.2.dp, colors.limeTintBorder, RoundedCornerShape(18.dp))
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable { onOpenSarkariSection(12) }
-                        .testTag("home_sarkari_updates_gov_banner")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 56.dp)
-                            .padding(horizontal = 14.dp, vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(DeepForestGreen),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.AccountBalance,
-                                    contentDescription = stringResource(R.string.sarkari_updates_home_shortcut_title),
-                                    tint = BrightLimeGreen,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    text = stringResource(R.string.sarkari_updates_home_shortcut_title),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = colors.headingAccent,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = stringResource(R.string.sarkari_updates_home_shortcut_subtitle),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.inkSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = "Open Sarkari Updates",
-                            tint = colors.headingAccent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-
-            // 1.5 Quick Offline Guide Strip (highlighted automatically when internet is offline/unstable)
-            item {
-                Surface(
-                    color = if (isOnline) colors.cardSurface else colors.warningBg,
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .padding(top = 6.dp)
-                        .border(
-                            width = 1.dp,
-                            color = if (isOnline) colors.cardBorder else colors.warningFg.copy(alpha = 0.4f),
-                            shape = RoundedCornerShape(18.dp)
-                        )
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable(onClick = onOpenOfflineGuide)
-                        .testTag("home_offline_guide_banner")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(if (isOnline) colors.limeTintBg else DeepForestGreen),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (isOnline) Icons.Filled.DownloadDone else Icons.Filled.CloudOff,
-                                    contentDescription = "Offline Guide",
-                                    tint = if (isOnline) colors.limeTintFg else BrightLimeGreen,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    text = if (isOnline) {
-                                        "Offline Guide • Saved Locally"
-                                    } else {
-                                        "No Internet — Open Offline Guide"
-                                    },
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = if (isOnline) colors.headingAccent else colors.warningFg,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                                Text(
-                                    text = "Tarapur officer contacts, helplines & Hindi land glossary",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (isOnline) colors.inkSecondary else colors.warningFg.copy(alpha = 0.88f)
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = "Open Offline Guide",
-                            tint = if (isOnline) colors.headingAccent else colors.warningFg,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-
-            // 2. Nearby Opportunities Header + Search + Area Filter + Category Pills
+            // 2. Nearby Opportunities Header + Search + Area Filter + Colorful Category Pills
             item {
                 Column(
                     modifier = Modifier
@@ -555,18 +556,26 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = stringResource(R.string.section_nearby_opportunities),
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = colors.headingAccent
-                        )
+                        Column {
+                            Text(
+                                text = stringResource(R.string.section_nearby_opportunities),
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = colors.headingAccent,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = "काम चुनें और पड़ोसियों की मदद करें",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.inkSecondary
+                            )
+                        }
                         Surface(
                             color = colors.limeTintBg,
                             shape = RoundedCornerShape(50),
                             modifier = Modifier.border(1.dp, colors.limeTintBorder, RoundedCornerShape(50))
                         ) {
                             Text(
-                                text = "${tasks.size} open",
+                                text = "${tasks.size} काम खुले",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = colors.limeTintFg,
                                 fontWeight = FontWeight.Bold,
@@ -588,9 +597,11 @@ fun HomeScreen(
                             onValueChange = onSearchQueryChange,
                             placeholder = {
                                 Text(
-                                    text = "Search Tarapur tasks...",
+                                    text = "काम खोजें (बिजली, दवा, सामान)...",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = colors.inkTertiary
+                                    color = colors.inkTertiary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             },
                             leadingIcon = {
@@ -613,7 +624,7 @@ fun HomeScreen(
                                 }
                             },
                             singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(18.dp),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedTextColor = colors.inkPrimary,
                                 unfocusedTextColor = colors.inkPrimary,
@@ -636,7 +647,7 @@ fun HomeScreen(
 
                     Spacer(Modifier.height(10.dp))
 
-                    // Category Pills Row
+                    // Colorful Emoji + Hindi Category Pills Row
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -646,31 +657,34 @@ fun HomeScreen(
                         val allCategories = listOf("All") + TarapurConstants.CATEGORIES
                         allCategories.forEach { cat ->
                             val selected = selectedCategoryFilter == cat
-                            val isBloodCat = cat == TarapurConstants.CATEGORY_URGENT_BLOOD
+                            val visual = if (cat == "All") null else FriendlyCategoryVisuals.forCategory(cat)
+                            val accent = visual?.accent ?: colors.primaryActionBg
+                            val pillLabel = FriendlyCategoryVisuals.shortHindiPill(cat)
                             FilterChip(
                                 selected = selected,
                                 onClick = { onCategoryFilterChange(cat) },
                                 label = {
                                     Text(
-                                        text = if (isBloodCat) "🩸 $cat" else cat,
-                                        fontWeight = if (selected || isBloodCat) FontWeight.Bold else FontWeight.Medium
+                                        text = pillLabel,
+                                        fontWeight = if (selected || visual != null) FontWeight.Bold else FontWeight.Medium
                                     )
                                 },
+                                shape = RoundedCornerShape(50),
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = if (isBloodCat) Color(0xFFC62828) else colors.primaryActionBg,
-                                    selectedLabelColor = if (isBloodCat) PureWhite else colors.primaryActionFg,
-                                    containerColor = if (isBloodCat) {
-                                        if (colors.isDark) Color(0xFF3A1515) else Color(0xFFFFF1F1)
+                                    selectedContainerColor = accent,
+                                    selectedLabelColor = if (cat == "All") colors.primaryActionFg else PureWhite,
+                                    containerColor = visual?.containerColor(colors.isDark) ?: colors.cardSurface,
+                                    labelColor = if (visual != null) {
+                                        if (colors.isDark) PureWhite else accent
                                     } else {
-                                        colors.cardSurface
-                                    },
-                                    labelColor = if (isBloodCat) Color(0xFFD32F2F) else colors.inkPrimary
+                                        colors.inkPrimary
+                                    }
                                 ),
                                 border = FilterChipDefaults.filterChipBorder(
                                     enabled = true,
                                     selected = selected,
-                                    borderColor = if (isBloodCat) Color(0xFFD32F2F).copy(alpha = 0.55f) else colors.cardBorder,
-                                    selectedBorderColor = if (isBloodCat) Color(0xFFC62828) else colors.primaryActionBg
+                                    borderColor = visual?.accent?.copy(alpha = 0.45f) ?: colors.cardBorder,
+                                    selectedBorderColor = accent
                                 ),
                                 modifier = Modifier.testTag("category_pill_${cat.lowercase().replace(" ", "_")}")
                             )
@@ -684,31 +698,40 @@ fun HomeScreen(
                 item {
                     Surface(
                         color = colors.cardSurface,
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(22.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 6.dp)
-                            .border(1.dp, colors.cardBorder, RoundedCornerShape(20.dp))
+                            .border(1.dp, colors.cardBorder, RoundedCornerShape(22.dp))
                     ) {
                         Column(
                             modifier = Modifier.padding(24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Search,
-                                contentDescription = "No matching tasks",
-                                tint = colors.inkTertiary,
-                                modifier = Modifier.size(36.dp)
-                            )
-                            Spacer(Modifier.height(10.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.limeTintBg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Search,
+                                    contentDescription = "No matching tasks",
+                                    tint = colors.limeTintFg,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                            Spacer(Modifier.height(12.dp))
                             Text(
-                                text = "No tasks match your filters",
+                                text = "अभी कोई काम नहीं मिला",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = colors.inkPrimary
+                                color = colors.inkPrimary,
+                                fontWeight = FontWeight.Bold
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "Try clearing filters or post a new task in Tarapur.",
+                                text = "फ़िल्टर हटाकर देखें या नया काम पोस्ट करें।",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.inkSecondary
                             )
@@ -723,9 +746,9 @@ fun HomeScreen(
                                     containerColor = colors.primaryActionBg,
                                     contentColor = colors.primaryActionFg
                                 ),
-                                shape = RoundedCornerShape(12.dp)
+                                shape = RoundedCornerShape(14.dp)
                             ) {
-                                Text("Reset Filters", fontWeight = FontWeight.Bold)
+                                Text("सभी काम देखें", fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -835,11 +858,24 @@ private fun HeroNeedHelpCard(
     onCategoryClick: (String) -> Unit,
     onCreateTaskClick: () -> Unit
 ) {
-    Surface(
-        color = BrightLimeGreen,
-        shape = RoundedCornerShape(26.dp),
-        shadowElevation = 6.dp,
-        modifier = Modifier.fillMaxWidth()
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFFDFF97F),
+                        BrightLimeGreen,
+                        Color(0xFFA0DF52)
+                    )
+                )
+            )
+            .border(
+                width = 1.dp,
+                color = PureWhite.copy(alpha = 0.45f),
+                shape = RoundedCornerShape(28.dp)
+            )
     ) {
         Column(
             modifier = Modifier
@@ -858,22 +894,20 @@ private fun HeroNeedHelpCard(
                     fontWeight = FontWeight.ExtraBold
                 )
 
-                // "4 Helpers within 3KM" badge
+                // Breathing live helpers badge
                 Surface(
                     color = DeepForestGreen,
                     shape = RoundedCornerShape(50)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(BrightLimeGreen)
+                        LivePulseDot(
+                            color = BrightLimeGreen,
+                            dotSize = 4.dp
                         )
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(3.dp))
                         Text(
                             text = stringResource(R.string.hero_helpers_badge),
                             style = MaterialTheme.typography.labelSmall,
@@ -884,115 +918,93 @@ private fun HeroNeedHelpCard(
                 }
             }
 
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
 
             Text(
                 text = stringResource(R.string.hero_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
-                color = DeepForestGreen.copy(alpha = 0.85f)
+                style = MaterialTheme.typography.bodySmall,
+                color = DeepForestGreen.copy(alpha = 0.85f),
+                fontWeight = FontWeight.Medium
             )
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
 
-            // 3 Dark-Green Category Cards
+            // 2x2 Vibrant, Easy-to-Tap Category Grid
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 HeroCategoryCard(
-                    title = TarapurConstants.CATEGORY_QUICK_HELP,
+                    title = "तुरंत मदद",
+                    subtitle = "दवा • बाज़ार • काम",
                     icon = Icons.Filled.Bolt,
+                    iconBg = Color(0xFFD97706),
+                    tileBg = Color(0xFFFFFBEB),
+                    titleColor = Color(0xFF78350F),
                     onClick = { onCategoryClick(TarapurConstants.CATEGORY_QUICK_HELP) },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("hero_cat_quick_help")
                 )
                 HeroCategoryCard(
-                    title = TarapurConstants.CATEGORY_PICKUP_DELIVERY,
+                    title = "सामान लाना",
+                    subtitle = "पिकअप • डिलीवरी",
                     icon = Icons.Filled.LocalShipping,
+                    iconBg = Color(0xFF2563EB),
+                    tileBg = Color(0xFFEFF6FF),
+                    titleColor = Color(0xFF1E3A8A),
                     onClick = { onCategoryClick(TarapurConstants.CATEGORY_PICKUP_DELIVERY) },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("hero_cat_pickup_delivery")
                 )
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 HeroCategoryCard(
-                    title = TarapurConstants.CATEGORY_REPAIR_TECH,
+                    title = "मरम्मत काम",
+                    subtitle = "बिजली • नल • फ़ोन",
                     icon = Icons.Filled.Build,
+                    iconBg = Color(0xFF7C3AED),
+                    tileBg = Color(0xFFF5F3FF),
+                    titleColor = Color(0xFF4C1D95),
                     onClick = { onCategoryClick(TarapurConstants.CATEGORY_REPAIR_TECH) },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("hero_cat_repair_tech")
                 )
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            // Red Urgent Blood Needed Quick Strip (₹0 Free Voluntary Help)
-            Surface(
-                color = Color(0xFFC62828),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable { onCategoryClick(TarapurConstants.CATEGORY_URGENT_BLOOD) }
-                    .testTag("hero_cat_urgent_blood")
-            ) {
-                Row(
+                HeroCategoryCard(
+                    title = "खून चाहिए",
+                    subtitle = "₹0 मुफ़्त • इमरजेंसी",
+                    icon = Icons.Filled.Bloodtype,
+                    iconBg = PureWhite.copy(alpha = 0.24f),
+                    tileBg = Color(0xFFDC2626),
+                    titleColor = PureWhite,
+                    subtitleColor = PureWhite.copy(alpha = 0.90f),
+                    iconTint = PureWhite,
+                    showPulse = true,
+                    onClick = { onCategoryClick(TarapurConstants.CATEGORY_URGENT_BLOOD) },
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(PureWhite.copy(alpha = 0.2f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Bloodtype,
-                                contentDescription = "Urgent Blood Needed",
-                                tint = PureWhite,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = "Urgent Blood Needed (Tarapur Emergency)",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = PureWhite,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                            Text(
-                                text = "₹0 Free Voluntary Help • Blood Group & Hospital Alert",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = PureWhite.copy(alpha = 0.88f)
-                            )
-                        }
-                    }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = "Post Blood Request",
-                        tint = PureWhite,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                        .weight(1f)
+                        .testTag("hero_cat_urgent_blood")
+                )
             }
 
             Spacer(Modifier.height(12.dp))
 
-            // Full-width Dark Green "Create Task" Button
+            // Full-width Dark Green Primary Action Button
             Button(
                 onClick = onCreateTaskClick,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = DeepForestGreen,
                     contentColor = PureWhite
                 ),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
@@ -1000,7 +1012,7 @@ private fun HeroNeedHelpCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(26.dp)
+                        .size(28.dp)
                         .clip(CircleShape)
                         .background(BrightLimeGreen),
                     contentAlignment = Alignment.Center
@@ -1016,7 +1028,7 @@ private fun HeroNeedHelpCard(
                 Text(
                     text = stringResource(R.string.action_create_task),
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.ExtraBold,
                     color = PureWhite
                 )
             }
@@ -1027,47 +1039,73 @@ private fun HeroNeedHelpCard(
 @Composable
 private fun HeroCategoryCard(
     title: String,
+    subtitle: String,
     icon: ImageVector,
+    iconBg: Color,
+    tileBg: Color,
+    titleColor: Color,
+    subtitleColor: Color = titleColor.copy(alpha = 0.72f),
+    iconTint: Color = PureWhite,
+    showPulse: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
-        color = DeepForestGreen,
-        shape = RoundedCornerShape(18.dp),
+        color = tileBg,
+        shape = RoundedCornerShape(20.dp),
+        shadowElevation = 2.dp,
         modifier = modifier
-            .height(102.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
+            .height(92.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .bouncyClickable(onClick = onClick)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(10.dp),
+                .padding(12.dp),
             verticalArrangement = Arrangement.SpaceBetween,
             horizontalAlignment = Alignment.Start
         ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(BrightLimeGreen.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = title,
-                    tint = BrightLimeGreen,
-                    modifier = Modifier.size(19.dp)
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(iconBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = title,
+                        tint = iconTint,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                if (showPulse) {
+                    LivePulseDot(color = PureWhite, dotSize = 4.dp)
+                }
+            }
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = titleColor,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = subtitleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelMedium,
-                color = PureWhite,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }
@@ -1096,16 +1134,16 @@ private fun AreaFilterButton(
 
     Surface(
         color = if (isFiltered) colors.primaryActionBg else colors.cardSurface,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         modifier = Modifier
             .height(54.dp)
             .border(
                 width = 1.dp,
                 color = if (isFiltered) colors.primaryActionBg else colors.cardBorder,
-                shape = RoundedCornerShape(16.dp)
+                shape = RoundedCornerShape(18.dp)
             )
-            .clip(RoundedCornerShape(16.dp))
-            .clickable { showWardPicker = true }
+            .clip(RoundedCornerShape(18.dp))
+            .bouncyClickable { showWardPicker = true }
             .testTag("area_filter_button")
     ) {
         Row(
@@ -1118,11 +1156,12 @@ private fun AreaFilterButton(
                 tint = if (isFiltered) colors.primaryActionFg else colors.headingAccent,
                 modifier = Modifier.size(18.dp)
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(5.dp))
             Text(
-                text = if (isFiltered) TarapurConstants.shortAreaLabel(selectedArea) else "Ward",
+                text = if (isFiltered) TarapurConstants.shortAreaLabel(selectedArea) else "इलाका",
                 style = MaterialTheme.typography.labelLarge,
                 color = if (isFiltered) colors.primaryActionFg else colors.headingAccent,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1
             )
         }
@@ -1140,43 +1179,58 @@ private fun OpportunityCard(
 ) {
     val colors = LocalTarapurColors.current
     val isBloodHelp = task.category == TarapurConstants.CATEGORY_URGENT_BLOOD
+    val visual = FriendlyCategoryVisuals.forCategory(task.category)
     Surface(
         color = colors.cardSurface,
-        shape = RoundedCornerShape(20.dp),
-        shadowElevation = if (colors.isDark) 0.dp else 1.dp,
+        shape = RoundedCornerShape(22.dp),
+        shadowElevation = if (colors.isDark) 0.dp else 2.dp,
         modifier = modifier
             .fillMaxWidth()
             .border(
                 width = if (isBloodHelp) 1.5.dp else 1.dp,
-                color = if (isBloodHelp) Color(0xFFD32F2F).copy(alpha = 0.65f) else colors.cardBorder,
-                shape = RoundedCornerShape(20.dp)
+                color = if (isBloodHelp) visual.accent.copy(alpha = 0.65f) else visual.accent.copy(alpha = 0.25f),
+                shape = RoundedCornerShape(22.dp)
             )
             .testTag("opportunity_card_${task.id}")
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            // Top badges: Category + Area + Budget / Free Voluntary
+            // Top badges: Colorful Icon Badge + Category + Area + Budget
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(visual.containerColor(colors.isDark)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = visual.icon,
+                            contentDescription = visual.hindiLabel,
+                            tint = if (colors.isDark) PureWhite else visual.accent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                     Surface(
-                        color = if (isBloodHelp) Color(0xFFC62828) else colors.subtleSurface,
+                        color = if (isBloodHelp) Color(0xFFDC2626) else visual.containerColor(colors.isDark),
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text(
                             text = if (isBloodHelp && task.bloodGroup.isNotBlank()) {
-                                "🩸 ${task.bloodGroup} Blood"
+                                "🩸 ${task.bloodGroup}"
                             } else {
-                                task.category
+                                visual.hindiLabel
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (isBloodHelp) PureWhite else colors.headingAccent,
+                            color = if (isBloodHelp) PureWhite else if (colors.isDark) PureWhite else visual.accent,
                             fontWeight = FontWeight.ExtraBold,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
@@ -1186,7 +1240,7 @@ private fun OpportunityCard(
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
@@ -1219,7 +1273,7 @@ private fun OpportunityCard(
                     )
                 ) {
                     Text(
-                        text = if (isBloodHelp) "₹0 • Free" else "₹${task.budgetInr}",
+                        text = if (isBloodHelp) "₹0 मुफ़्त" else "₹${task.budgetInr}",
                         style = MaterialTheme.typography.titleSmall,
                         color = if (isBloodHelp) Color(0xFFB71C1C) else colors.limeTintFg,
                         fontWeight = FontWeight.ExtraBold,
@@ -1286,7 +1340,7 @@ private fun OpportunityCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (isOwnTask) "Posted by You" else "By ${task.posterName}",
+                    text = if (isOwnTask) "आपकी पोस्ट" else "${task.posterName} द्वारा",
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.inkSecondary,
                     fontWeight = FontWeight.Medium
@@ -1300,7 +1354,7 @@ private fun OpportunityCard(
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        text = "By ${task.endDate}",
+                        text = "समय: ${task.endDate}",
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.inkTertiary
                     )
@@ -1335,7 +1389,7 @@ private fun OpportunityCard(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = "Call Now",
+                            text = "कॉल करें",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.ExtraBold
                         )
@@ -1470,7 +1524,7 @@ private fun SafetyTipsCard(modifier: Modifier = Modifier) {
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Stay safe while helping neighbors",
+                        text = "मदद करते समय सुरक्षित रहें",
                         style = MaterialTheme.typography.labelSmall,
                         color = BrightLimeGreen
                     )

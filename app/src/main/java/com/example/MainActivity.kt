@@ -760,14 +760,20 @@ private fun TarapurMainShell(
                         containerColor = com.example.ui.theme.BrightLimeGreen,
                         contentColor = com.example.ui.theme.DeepForestGreen,
                         icon = {
-                            Icon(
-                                imageVector = Icons.Filled.Mic,
-                                contentDescription = "Speak to AI Tarapur Sahayak"
-                            )
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                com.example.ui.components.LivePulseDot(
+                                    color = androidx.compose.ui.graphics.Color(0xFF059669),
+                                    dotSize = 5.dp
+                                )
+                                Icon(
+                                    imageVector = Icons.Filled.Mic,
+                                    contentDescription = "Speak to AI Tarapur Sahayak"
+                                )
+                            }
                         },
                         text = {
                             Text(
-                                text = "AI बोलें",
+                                text = "बोलकर पूछें",
                                 fontWeight = FontWeight.ExtraBold
                             )
                         },

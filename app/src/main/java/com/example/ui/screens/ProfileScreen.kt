@@ -197,7 +197,7 @@ fun ProfileScreen(
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Guest Mode",
+                                    text = "आपका स्वागत है! 👋",
                                     style = MaterialTheme.typography.headlineMedium,
                                     color = BrightLimeGreen,
                                     fontWeight = FontWeight.ExtraBold,
@@ -205,9 +205,9 @@ fun ProfileScreen(
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    text = "Tarapur Help & Seva • Munger, Bihar 813221",
+                                    text = "तारापुर मदद और सेवा • 813221",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = PureWhite.copy(alpha = 0.82f)
+                                    color = PureWhite.copy(alpha = 0.84f)
                                 )
                             }
                         }
@@ -225,14 +225,14 @@ fun ProfileScreen(
                     ) {
                         Column(modifier = Modifier.padding(20.dp)) {
                             Text(
-                                text = "Guest Mode — Login / Register Karein",
+                                text = "1 टैप में लॉगिन करें",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = DeepForestGreen,
                                 fontWeight = FontWeight.ExtraBold
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = "Task post karne, Verified Helper banne aur apni Meri Shikayatein history save rakhne ke liye apna free Tarapur account banayein ya Login karein.",
+                                text = "नया काम डालने, पड़ोसियों की मदद करने और अपनी शिकायतें सेव रखने के लिए फ्री में जुड़ें।",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = DeepForestGreen.copy(alpha = 0.88f)
                             )
@@ -250,7 +250,7 @@ fun ProfileScreen(
                                     .testTag("profile_guest_login_button")
                             ) {
                                 Text(
-                                    text = "Login / Naya Account Banayein",
+                                    text = "लॉगिन / नया खाता बनाएं",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.ExtraBold
                                 )
