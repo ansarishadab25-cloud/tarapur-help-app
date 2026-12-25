@@ -461,6 +461,7 @@ private fun TarapurMainShell(
 
     // Modal state
     var showCreateWizard by remember { mutableStateOf(false) }
+    var wizardPostedSuccess by remember { mutableStateOf(false) }
     var wizardInitialCategory by remember { mutableStateOf(TarapurConstants.CATEGORY_QUICK_HELP) }
     var applyingTask by remember { mutableStateOf<HelpTask?>(null) }
     var showKycModal by remember { mutableStateOf(false) }
@@ -543,7 +544,10 @@ private fun TarapurMainShell(
             }
             showLiveVoiceSheet -> showLiveVoiceSheet = false
             showSosSheet -> showSosSheet = false
-            showCreateWizard -> showCreateWizard = false
+            showCreateWizard -> {
+                showCreateWizard = false
+                wizardPostedSuccess = false
+            }
             applyingTask != null -> applyingTask = null
             showKycModal -> showKycModal = false
             showSupportModal -> showSupportModal = false
@@ -613,7 +617,17 @@ private fun TarapurMainShell(
             defaultWhatsapp = userProfile?.whatsappNumber ?: "",
             defaultArea = userProfile?.preferredArea ?: TarapurConstants.AREAS.first(),
             isSubmitting = isSubmitting,
-            onDismiss = { showCreateWizard = false },
+            postedSuccess = wizardPostedSuccess,
+            onViewPostedTasks = {
+                showCreateWizard = false
+                wizardPostedSuccess = false
+                viewModel.selectTab(MainTab.MY_TASKS)
+                viewModel.selectMyTasksSubTab(1)
+            },
+            onDismiss = {
+                showCreateWizard = false
+                wizardPostedSuccess = false
+            },
             onSubmitTask = { title, desc, cat, budget, whatsapp, endDate, area, bloodGroup, hospitalName ->
                 viewModel.createTask(
                     title = title,
@@ -625,7 +639,7 @@ private fun TarapurMainShell(
                     area = area,
                     bloodGroup = bloodGroup,
                     hospitalName = hospitalName,
-                    onSuccess = { showCreateWizard = false }
+                    onSuccess = { wizardPostedSuccess = true }
                 )
             }
         )

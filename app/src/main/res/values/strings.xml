@@ -15,7 +15,7 @@
     <string name="nav_profile">प्रोफ़ाइल</string>
     <string name="sarkari_hub_title">सरकारी सेवा हब</string>
     <string name="tab_helping_others">मेरी मदद</string>
-    <string name="tab_my_posted_tasks">मेरे पोस्ट काम</string>
+    <string name="tab_my_posted_tasks">मेरे काम</string>
     <string name="tab_meri_shikayatein">मेरी शिकायतें</string>
     <string name="action_verify_kyc">प्रोफ़ाइल सत्यापित करें (KYC)</string>
     <string name="action_sign_in_google">Google से लॉगिन करें</string>

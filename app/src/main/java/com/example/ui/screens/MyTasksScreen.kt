@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,6 +48,8 @@ import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.HowToReg
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.NorthEast
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
@@ -70,6 +75,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -77,6 +83,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -88,7 +95,11 @@ import com.example.data.TarapurConstants
 import com.example.ui.UiState
 import com.example.ui.components.EditPostedTaskDialog
 import com.example.ui.components.LiveTaskTrackingCard
+import com.example.ui.components.UpdatesNotificationSheet
+import com.example.ui.components.UpdatesReadStore
 import com.example.ui.components.WardDropdownField
+import com.example.ui.components.buildRealTarapurUpdates
+import com.example.ui.components.friendlyEndDateLabel
 import com.example.ui.theme.BrightLimeGreen
 import com.example.ui.theme.DeepForestGreen
 import com.example.ui.theme.ForestCardDark
@@ -97,6 +108,9 @@ import com.example.ui.theme.LocalTarapurColors
 import com.example.ui.theme.PureWhite
 import com.example.util.ExternalIntentHelper
 import com.example.util.WhatsAppHelper
+
+private val AmberActivePill = Color(0xFFFFC928)
+private val SkyActivePill = Color(0xFF9CE7FF)
 
 @Composable
 fun MyTasksScreen(
@@ -128,14 +142,53 @@ fun MyTasksScreen(
     val context = LocalContext.current
     val colors = LocalTarapurColors.current
     var showComplaintModal by remember { mutableStateOf(false) }
+    var showUpdatesSheet by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<HelpTask?>(null) }
+    var readUpdateIds by remember { mutableStateOf(UpdatesReadStore.loadReadIds(context)) }
 
-    BackHandler(enabled = showComplaintModal || editingTask != null) {
-        if (editingTask != null) {
-            editingTask = null
-        } else {
-            showComplaintModal = false
+    val postedTasksList = (postedTasksState as? UiState.Success)?.data.orEmpty()
+    val incomingList = (incomingApplicationsState as? UiState.Success)?.data.orEmpty()
+    val myAppsList = (applicationsState as? UiState.Success)?.data.orEmpty()
+    val complaintsList = (complaintsState as? UiState.Success)?.data.orEmpty()
+
+    val updateItems = remember(postedTasksList, incomingList, myAppsList, complaintsList) {
+        buildRealTarapurUpdates(
+            postedTasks = postedTasksList,
+            incomingApplications = incomingList,
+            myApplications = myAppsList,
+            complaints = complaintsList
+        )
+    }
+    val unreadUpdatesCount = remember(updateItems, readUpdateIds) {
+        if (isGuest) 0 else updateItems.count { it.id !in readUpdateIds }
+    }
+
+    BackHandler(enabled = showComplaintModal || editingTask != null || showUpdatesSheet) {
+        when {
+            editingTask != null -> editingTask = null
+            showUpdatesSheet -> showUpdatesSheet = false
+            else -> showComplaintModal = false
         }
+    }
+
+    if (showUpdatesSheet) {
+        UpdatesNotificationSheet(
+            items = updateItems,
+            readIds = readUpdateIds,
+            onMarkAllRead = {
+                val allIds = readUpdateIds + updateItems.map { it.id }
+                readUpdateIds = allIds
+                UpdatesReadStore.saveReadIds(context, allIds)
+            },
+            onOpenItem = { item ->
+                val updated = readUpdateIds + item.id
+                readUpdateIds = updated
+                UpdatesReadStore.saveReadIds(context, updated)
+                showUpdatesSheet = false
+                onSelectSubTab(item.targetSubTab)
+            },
+            onDismiss = { showUpdatesSheet = false }
+        )
     }
 
     val taskToEdit = editingTask
@@ -167,7 +220,7 @@ fun MyTasksScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(androidx.compose.ui.graphics.Color.Transparent),
+            .background(Color.Transparent),
         contentAlignment = Alignment.TopCenter
     ) {
         Column(
@@ -175,7 +228,7 @@ fun MyTasksScreen(
                 .widthIn(max = 680.dp)
                 .fillMaxSize()
         ) {
-            // Deep Forest Green Header with 3 Tabs
+            // Clean Deep Forest Green Header with Updates Bell & Pill Switcher
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -193,7 +246,7 @@ fun MyTasksScreen(
                         }
                     )
                     .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 18.dp)
+                    .padding(horizontal = 16.dp, vertical = 16.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -202,42 +255,76 @@ fun MyTasksScreen(
                     IconButton(
                         onClick = onNavigateBack,
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(46.dp)
                             .clip(CircleShape)
                             .background(ForestElevated)
                             .testTag("mytasks_back_button")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Go back",
+                            contentDescription = "पीछे जाएँ",
                             tint = BrightLimeGreen,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(21.dp)
                         )
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "मेरे काम और सेवा",
+                            text = "मेरे काम",
                             style = MaterialTheme.typography.headlineMedium,
                             color = PureWhite,
                             fontWeight = FontWeight.ExtraBold
                         )
-                        Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "आपकी मदद, पोस्ट काम और शिकायतें — सब एक जगह।",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = PureWhite.copy(alpha = 0.82f)
+                            text = "मदद, पोस्ट काम और शिकायतें",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = PureWhite.copy(alpha = 0.78f)
                         )
                     }
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(ForestElevated)
+                            .clickable { showUpdatesSheet = true }
+                            .testTag("mytasks_updates_bell_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Notifications,
+                            contentDescription = "सूचनाएँ",
+                            tint = BrightLimeGreen,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        if (unreadUpdatesCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 5.dp, end = 5.dp)
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFFF6D00)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (unreadUpdatesCount > 9) "9+" else "$unreadUpdatesCount",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = PureWhite,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                    }
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(14.dp))
 
-                // Segmented 3-Tab Pill Switcher
+                // Rounded Dark-Forest Segmented Pill Switcher (Lime / Amber / Sky active pills)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(50))
                         .background(ForestCardDark)
+                        .border(1.dp, PureWhite.copy(alpha = 0.08f), RoundedCornerShape(50))
                         .padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -248,21 +335,32 @@ fun MyTasksScreen(
                     )
                     tabs.forEachIndexed { index, title ->
                         val selected = selectedSubTab == index
+                        val targetBg = when {
+                            !selected -> Color.Transparent
+                            index == 0 -> BrightLimeGreen
+                            index == 1 -> AmberActivePill
+                            else -> SkyActivePill
+                        }
+                        val pillBg by animateColorAsState(
+                            targetValue = targetBg,
+                            animationSpec = tween(220),
+                            label = "mytasks_pill_bg_$index"
+                        )
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (selected) BrightLimeGreen else ForestCardDark)
+                                .clip(RoundedCornerShape(50))
+                                .background(pillBg)
                                 .clickable { onSelectSubTab(index) }
-                                .padding(vertical = 10.dp, horizontal = 4.dp)
+                                .padding(vertical = 10.dp, horizontal = 6.dp)
                                 .testTag("mytasks_tab_$index"),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = title,
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (selected) DeepForestGreen else PureWhite.copy(alpha = 0.82f),
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (selected) DeepForestGreen else PureWhite.copy(alpha = 0.85f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -288,9 +386,9 @@ fun MyTasksScreen(
                     item {
                         EmptyTabCard(
                             icon = Icons.Filled.Assignment,
-                            title = "Guest Mode — Login / Register Karein",
-                            subtitle = "Apne posted tasks, helper applications aur saved Meri Shikayatein dekhne ke liye Login ya Naya Account banayein.",
-                            actionLabel = "Login / Register Karein",
+                            title = "लॉगिन करके अपने काम देखें",
+                            subtitle = "अपनी मदद, पोस्ट किए काम और शिकायतें देखने के लिए लॉगिन करें।",
+                            actionLabel = "लॉगिन करें",
                             onAction = onOpenLoginModal
                         )
                     }
@@ -305,8 +403,8 @@ fun MyTasksScreen(
                                     item {
                                         EmptyTabCard(
                                             icon = Icons.Filled.Handshake,
-                                            title = "No helper applications yet",
-                                            subtitle = "Browse Nearby Opportunities on the Home tab and tap 'Apply as Helper' to assist neighbors in Tarapur.",
+                                            title = "अभी कोई मदद चालू नहीं है",
+                                            subtitle = "होम स्क्रीन पर जाकर आस-पास के काम में 'मदद करें' दबाएँ।",
                                             actionLabel = null,
                                             onAction = null
                                         )
@@ -338,7 +436,6 @@ fun MyTasksScreen(
 
                     // Tab 1: My Posted Tasks
                     1 -> {
-                        val incomingList = (incomingApplicationsState as? UiState.Success)?.data.orEmpty()
                         when (postedTasksState) {
                             is UiState.Loading -> item { LoadingBlock() }
                             is UiState.Error -> item { ErrorBlock(postedTasksState.message) }
@@ -347,9 +444,9 @@ fun MyTasksScreen(
                                     item {
                                         EmptyTabCard(
                                             icon = Icons.Filled.Assignment,
-                                            title = "You haven't posted a task yet",
-                                            subtitle = "Need quick help, a pickup, or repair in Tarapur? Create your first task in 3 quick steps.",
-                                            actionLabel = "Create Task",
+                                            title = "अभी आपने कोई काम नहीं डाला",
+                                            subtitle = "दवा, सामान, मरम्मत या तुरंत मदद — 3 आसान स्टेप में पोस्ट करें।",
+                                            actionLabel = "मदद माँगें (नया काम)",
                                             onAction = onOpenCreateTask
                                         )
                                     }
@@ -393,13 +490,13 @@ fun MyTasksScreen(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "Meri Shikayatein Tracker",
+                                            text = "मेरी शिकायतें",
                                             style = MaterialTheme.typography.titleSmall,
                                             color = colors.limeTintFg,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.ExtraBold
                                         )
                                         Text(
-                                            text = "All civic letters saved from Sarkari Seva or logged manually appear here.",
+                                            text = "सरकारी सेवा से बने या यहाँ जोड़े गए सारे आवेदन।",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = colors.inkSecondary
                                         )
@@ -417,11 +514,11 @@ fun MyTasksScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Filled.Add,
-                                            contentDescription = "Add complaint",
+                                            contentDescription = "नई शिकायत जोड़ें",
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Log", fontWeight = FontWeight.Bold)
+                                        Text("जोड़ें", fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -435,9 +532,9 @@ fun MyTasksScreen(
                                     item {
                                         EmptyTabCard(
                                             icon = Icons.Filled.Description,
-                                            title = "No Shikayatein recorded yet",
-                                            subtitle = "Use the Sarkari Seva tab or log a local Tarapur civic complaint to track it here.",
-                                            actionLabel = "Log New Shikayat",
+                                            title = "अभी कोई शिकायत दर्ज नहीं है",
+                                            subtitle = "सरकारी सेवा से पत्र बनाएँ या यहाँ से नई शिकायत जोड़ें।",
+                                            actionLabel = "नई शिकायत जोड़ें",
                                             onAction = { showComplaintModal = true }
                                         )
                                     }
@@ -474,13 +571,13 @@ private fun HelperApplicationCard(
     val isAccepted = application.status == TarapurConstants.APP_STATUS_ACCEPTED
     Surface(
         color = colors.cardSurface,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         modifier = Modifier
             .fillMaxWidth()
             .border(
                 width = if (isAccepted) 1.5.dp else 1.dp,
                 color = if (isAccepted) colors.limeTintBorder else colors.cardBorder,
-                shape = RoundedCornerShape(20.dp)
+                shape = RoundedCornerShape(22.dp)
             )
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -491,14 +588,14 @@ private fun HelperApplicationCard(
             ) {
                 StatusBadge(
                     text = when {
-                        isCompleted -> "Completed"
-                        isAccepted -> "Accepted • Live Tracking Active"
-                        else -> "Applied • Waiting for Approval"
+                        isCompleted -> "पूरा हुआ ✓"
+                        isAccepted -> "स्वीकार हो गया • लाइव मैप चालू"
+                        else -> "भेजा गया • जवाब का इंतज़ार"
                     },
                     isSuccess = isCompleted || isAccepted
                 )
                 Text(
-                    text = if (application.budgetInr == 0L) "₹0 Free" else "₹${application.budgetInr}",
+                    text = if (application.budgetInr == 0L) "₹0 मुफ़्त" else "₹${application.budgetInr}",
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.headingAccent,
                     fontWeight = FontWeight.ExtraBold
@@ -509,11 +606,11 @@ private fun HelperApplicationCard(
                 text = application.taskTitle,
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.inkPrimary,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.ExtraBold
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "${TarapurConstants.compactAreaTitle(application.taskArea)} • Poster: ${application.posterName}",
+                text = "${TarapurConstants.compactAreaTitle(application.taskArea)} • ${application.posterName}",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkSecondary
             )
@@ -564,8 +661,8 @@ private fun HelperApplicationCard(
                     Button(
                         onClick = onMarkCompleted,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.primaryActionBg,
-                            contentColor = colors.primaryActionFg
+                            containerColor = BrightLimeGreen,
+                            contentColor = DeepForestGreen
                         ),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
@@ -574,11 +671,11 @@ private fun HelperApplicationCard(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.CheckCircle,
-                            contentDescription = "Complete",
+                            contentDescription = "पूरा हुआ",
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(Modifier.width(4.dp))
-                        Text("Done", fontWeight = FontWeight.Bold)
+                        Text("पूरा हुआ", fontWeight = FontWeight.ExtraBold)
                     }
                 } else {
                     Spacer(Modifier.weight(1f))
@@ -587,7 +684,7 @@ private fun HelperApplicationCard(
                 IconButton(onClick = onWithdraw) {
                     Icon(
                         imageVector = Icons.Filled.DeleteOutline,
-                        contentDescription = "Withdraw application",
+                        contentDescription = "वापस लें",
                         tint = colors.inkTertiary
                     )
                 }
@@ -616,56 +713,121 @@ private fun PostedTaskCard(
     val normalizedStatus = task.status.lowercase()
     val isPending = normalizedStatus == TarapurConstants.TASK_STATUS_PENDING
     val isCompleted = normalizedStatus == TarapurConstants.TASK_STATUS_COMPLETED
+    var showDetails by remember { mutableStateOf(false) }
+
+    val statusShortLabel = when {
+        isPending -> "Admin जाँच में"
+        isCompleted -> "पूरा हुआ ✓"
+        applicants.isNotEmpty() -> "लाइव • ${applicants.size} मददगार"
+        else -> "लाइव • ${TarapurConstants.shortAreaLabel(task.area)}"
+    }
+
     Surface(
         color = colors.cardSurface,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, colors.cardBorder, RoundedCornerShape(20.dp))
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(22.dp))
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            // Top Row: Bold Title + Round Bright Lime ↗ Arrow Button (Screenshot 000215)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.Top
             ) {
-                StatusBadge(
-                    text = when {
-                        isPending -> "Pending Approval (30-60 mins)"
-                        isCompleted -> "Completed"
-                        else -> "Approved • Live in ${TarapurConstants.shortAreaLabel(task.area)}"
-                    },
-                    isSuccess = !isPending
-                )
-                Text(
-                    text = if (task.budgetInr == 0L) "₹0 Free" else "₹${task.budgetInr}",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.headingAccent,
-                    fontWeight = FontWeight.ExtraBold
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = task.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.inkPrimary,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "${friendlyEndDateLabel(task.endDate)}  |  $statusShortLabel",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = when {
+                            isPending -> colors.warningFg
+                            isCompleted -> colors.successFg
+                            else -> colors.inkSecondary
+                        },
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(BrightLimeGreen)
+                        .clickable { showDetails = !showDetails }
+                        .testTag("toggle_posted_task_${task.id}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.NorthEast,
+                        contentDescription = "विवरण देखें",
+                        tint = DeepForestGreen,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = task.title,
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.inkPrimary,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = task.description,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.inkSecondary,
-                maxLines = 3
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "${task.category} • By ${task.endDate}",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.inkTertiary
-            )
 
-            // Applied Helpers & KYC Details Section (Visible to Task Poster — "kaam karane wale ke paas")
+            // Expandable details & Edit button (keeps default card super clean)
+            AnimatedVisibility(visible = showDetails) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.subtleSurface)
+                        .padding(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        StatusBadge(
+                            text = if (task.budgetInr == 0L) "₹0 मुफ़्त सेवा" else "बजट: ₹${task.budgetInr}",
+                            isSuccess = !isPending
+                        )
+                        if (!isCompleted) {
+                            TextButton(
+                                onClick = onEditClick,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.testTag("edit_posted_task_${task.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Edit,
+                                    contentDescription = "बदलें",
+                                    tint = colors.headingAccent,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text("बदलें", color = colors.headingAccent, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = task.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkSecondary
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "${task.category} • ${TarapurConstants.compactAreaTitle(task.area)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.inkTertiary
+                    )
+                }
+            }
+
+            // Applied Helpers & KYC Details Section (always visible when a helper applies)
             if (applicants.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
                 Surface(
@@ -686,13 +848,13 @@ private fun PostedTaskCard(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "Applied Helpers & KYC (${applicants.size})",
+                                text = "मददगार और KYC (${applicants.size})",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = colors.headingAccent,
                                 fontWeight = FontWeight.ExtraBold
                             )
                             Text(
-                                text = "Safe KYC View",
+                                text = "सुरक्षित जाँच",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.inkTertiary
                             )
@@ -715,7 +877,7 @@ private fun PostedTaskCard(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = app.helperName.ifBlank { "Tarapur Helper" },
+                                            text = app.helperName.ifBlank { "तारापुर मददगार" },
                                             style = MaterialTheme.typography.titleSmall,
                                             color = colors.inkPrimary,
                                             fontWeight = FontWeight.Bold,
@@ -746,9 +908,9 @@ private fun PostedTaskCard(
                                                 Spacer(Modifier.width(3.dp))
                                                 Text(
                                                     text = when {
-                                                        isKycVerified -> "KYC Verified"
-                                                        isKycSubmitted -> "KYC Submitted"
-                                                        else -> "KYC Pending"
+                                                        isKycVerified -> "KYC सत्यापित"
+                                                        isKycSubmitted -> "KYC जाँच में"
+                                                        else -> "KYC बाकी"
                                                     },
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = when {
@@ -764,14 +926,14 @@ private fun PostedTaskCard(
 
                                     Spacer(Modifier.height(4.dp))
                                     Text(
-                                        text = "Mobile: +${app.helperPhone}" +
+                                        text = "मोबाइल: +${app.helperPhone}" +
                                             (if (app.helperArea.isNotBlank()) " • ${TarapurConstants.compactAreaTitle(app.helperArea)}" else ""),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = colors.inkSecondary
                                     )
                                     if (app.helperSkill.isNotBlank()) {
                                         Text(
-                                            text = "Skill: ${app.helperSkill}",
+                                            text = "काम: ${app.helperSkill}",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = colors.inkSecondary
                                         )
@@ -780,10 +942,10 @@ private fun PostedTaskCard(
                                         Spacer(Modifier.height(3.dp))
                                         Text(
                                             text = buildString {
-                                                if (app.helperKycSummary.isNotBlank()) append("IDs: ${app.helperKycSummary}")
+                                                if (app.helperKycSummary.isNotBlank()) append("ID: ${app.helperKycSummary}")
                                                 if (app.helperVerificationMethod.isNotBlank()) {
                                                     if (isNotEmpty()) append(" • ")
-                                                    append("Verify: ${app.helperVerificationMethod}")
+                                                    append(app.helperVerificationMethod)
                                                 }
                                             },
                                             style = MaterialTheme.typography.labelSmall,
@@ -811,7 +973,7 @@ private fun PostedTaskCard(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "\"${app.helperMessage}\" • Offered: ${if (app.budgetInr == 0L) "₹0 Free" else "₹${app.budgetInr}"}",
+                                            text = "\"${app.helperMessage}\" • ${if (app.budgetInr == 0L) "₹0 मुफ़्त" else "₹${app.budgetInr}"}",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = colors.inkPrimary,
                                             modifier = Modifier.weight(1f)
@@ -819,23 +981,22 @@ private fun PostedTaskCard(
                                         Spacer(Modifier.width(6.dp))
                                         StatusBadge(
                                             text = when {
-                                                isAppCompleted -> "Done"
-                                                isAppAccepted -> "Accepted"
-                                                else -> "Applied"
+                                                isAppCompleted -> "पूरा हुआ"
+                                                isAppAccepted -> "स्वीकृत"
+                                                else -> "नया"
                                             },
                                             isSuccess = isAppAccepted || isAppCompleted
                                         )
                                     }
 
-                                    // Accept Helper CTA for APPLIED incoming requests
                                     if (!isCompleted && app.status == TarapurConstants.APP_STATUS_APPLIED) {
                                         Spacer(Modifier.height(10.dp))
                                         Button(
                                             onClick = { onAcceptHelperApplication(app.id) },
                                             enabled = !isSubmitting,
                                             colors = ButtonDefaults.buttonColors(
-                                                containerColor = colors.primaryActionBg,
-                                                contentColor = colors.primaryActionFg
+                                                containerColor = BrightLimeGreen,
+                                                contentColor = DeepForestGreen
                                             ),
                                             shape = RoundedCornerShape(12.dp),
                                             modifier = Modifier
@@ -845,19 +1006,18 @@ private fun PostedTaskCard(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Filled.HowToReg,
-                                                contentDescription = "Accept helper",
+                                                contentDescription = "स्वीकार करें",
                                                 modifier = Modifier.size(18.dp)
                                             )
                                             Spacer(Modifier.width(6.dp))
                                             Text(
-                                                text = "Accept Helper (स्वीकार करें)",
+                                                text = "मददगार स्वीकार करें",
                                                 style = MaterialTheme.typography.labelLarge,
                                                 fontWeight = FontWeight.ExtraBold
                                             )
                                         }
                                     }
 
-                                    // Privacy-Safe Live Tracking Card ONLY for ACCEPTED helper
                                     if (isAppAccepted) {
                                         Spacer(Modifier.height(10.dp))
                                         LiveTaskTrackingCard(
@@ -880,13 +1040,13 @@ private fun PostedTaskCard(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Filled.CheckCircle,
-                                                contentDescription = "Mark helper work completed",
+                                                contentDescription = "मदद पूरी हुई",
                                                 tint = colors.headingAccent,
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Spacer(Modifier.width(6.dp))
                                             Text(
-                                                text = "Mark Help Completed & Stop GPS",
+                                                text = "मदद पूरी हुई • GPS बंद करें",
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = colors.headingAccent,
                                                 fontWeight = FontWeight.Bold
@@ -908,9 +1068,9 @@ private fun PostedTaskCard(
                                                 .weight(1f)
                                                 .height(44.dp)
                                         ) {
-                                            Icon(Icons.Filled.Call, contentDescription = "Call Helper", tint = colors.headingAccent, modifier = Modifier.size(15.dp))
+                                            Icon(Icons.Filled.Call, contentDescription = "कॉल करें", tint = colors.headingAccent, modifier = Modifier.size(15.dp))
                                             Spacer(Modifier.width(5.dp))
-                                            Text("Call Helper", style = MaterialTheme.typography.labelSmall, color = colors.headingAccent, fontWeight = FontWeight.Bold)
+                                            Text("कॉल करें", style = MaterialTheme.typography.labelSmall, color = colors.headingAccent, fontWeight = FontWeight.Bold)
                                         }
                                         OutlinedButton(
                                             onClick = {
@@ -928,7 +1088,7 @@ private fun PostedTaskCard(
                                                 .weight(1f)
                                                 .height(44.dp)
                                         ) {
-                                            Icon(Icons.Filled.Chat, contentDescription = "WhatsApp Helper", tint = colors.whatsappFg, modifier = Modifier.size(15.dp))
+                                            Icon(Icons.Filled.Chat, contentDescription = "WhatsApp", tint = colors.whatsappFg, modifier = Modifier.size(15.dp))
                                             Spacer(Modifier.width(5.dp))
                                             Text("WhatsApp", style = MaterialTheme.typography.labelSmall, color = colors.whatsappFg, fontWeight = FontWeight.Bold)
                                         }
@@ -940,62 +1100,87 @@ private fun PostedTaskCard(
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            // Bottom Action Row matching Screenshot 000215: Outlined "Remove task" + Lime "Mark Completed"
+            Spacer(Modifier.height(14.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (!isCompleted) {
-                    OutlinedButton(
-                        onClick = onEditClick,
-                        border = BorderStroke(1.dp, colors.limeTintBorder),
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("edit_posted_task_${task.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Edit,
-                            contentDescription = "Edit task",
-                            tint = colors.headingAccent,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text("Edit", color = colors.headingAccent, fontWeight = FontWeight.Bold)
-                    }
-                }
-                if (!isCompleted && !isPending) {
-                    Button(
-                        onClick = onMarkCompleted,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.primaryActionBg,
-                            contentColor = colors.primaryActionFg
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.CheckCircle,
-                            contentDescription = "Mark completed",
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Mark Completed", fontWeight = FontWeight.Bold)
-                    }
-                } else {
-                    Spacer(Modifier.weight(1f))
+                OutlinedButton(
+                    onClick = onDelete,
+                    border = BorderStroke(1.dp, colors.limeTintBorder),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp)
+                ) {
+                    Text(
+                        text = "काम हटाएँ",
+                        color = colors.inkPrimary,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
                 }
 
-                IconButton(onClick = onDelete) {
-                    Icon(
-                        imageVector = Icons.Filled.DeleteOutline,
-                        contentDescription = "Delete posted task",
-                        tint = colors.errorFg
-                    )
+                when {
+                    !isCompleted && !isPending -> {
+                        Button(
+                            onClick = onMarkCompleted,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = BrightLimeGreen,
+                                contentColor = DeepForestGreen
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1.15f)
+                                .height(46.dp)
+                        ) {
+                            Text(
+                                text = "पूरा हुआ ✓",
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    isPending -> {
+                        Button(
+                            onClick = onEditClick,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = BrightLimeGreen,
+                                contentColor = DeepForestGreen
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1.15f)
+                                .height(46.dp)
+                                .testTag("edit_pending_task_${task.id}")
+                        ) {
+                            Text(
+                                text = "बदलाव करें",
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    else -> {
+                        Surface(
+                            color = colors.successBg,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1.15f)
+                                .height(46.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "पूरा हो चुका ✓",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colors.successFg,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1309,56 +1494,54 @@ private fun EmptyTabCard(
     onAction: (() -> Unit)?
 ) {
     val colors = LocalTarapurColors.current
-    Surface(
-        color = colors.cardSurface,
-        shape = RoundedCornerShape(22.dp),
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, colors.cardBorder, RoundedCornerShape(22.dp))
+            .padding(horizontal = 24.dp, vertical = 54.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
-            modifier = Modifier.padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+        Box(
+            modifier = Modifier
+                .size(104.dp)
+                .clip(CircleShape)
+                .background(colors.subtleSurface)
+                .border(2.dp, colors.cardBorder, CircleShape),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(colors.subtleSurface),
-                contentAlignment = Alignment.Center
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = colors.inkTertiary.copy(alpha = 0.72f),
+                modifier = Modifier.size(50.dp)
+            )
+        }
+        Spacer(Modifier.height(18.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.inkPrimary,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.inkTertiary,
+            textAlign = TextAlign.Center
+        )
+        if (actionLabel != null && onAction != null) {
+            Spacer(Modifier.height(20.dp))
+            Button(
+                onClick = onAction,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = BrightLimeGreen,
+                    contentColor = DeepForestGreen
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.height(48.dp)
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = title,
-                    tint = colors.headingAccent,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.inkPrimary,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.inkSecondary
-            )
-            if (actionLabel != null && onAction != null) {
-                Spacer(Modifier.height(16.dp))
-                Button(
-                    onClick = onAction,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.primaryActionBg,
-                        contentColor = colors.primaryActionFg
-                    ),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Text(actionLabel, fontWeight = FontWeight.Bold)
-                }
+                Text(actionLabel, fontWeight = FontWeight.ExtraBold)
             }
         }
     }

@@ -2,6 +2,8 @@ package com.example
 
 import com.example.auth.isValidGoogleWebClientId
 import com.example.data.TarapurConstants
+import com.example.ui.components.approximateTarapurWardCoords
+import com.example.ui.components.friendlyEndDateLabel
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -42,5 +44,15 @@ class ExampleUnitTest {
     assertEquals("जाँच में", TarapurConstants.verificationStatusLabel(TarapurConstants.VERIFY_SUBMITTED))
     assertEquals("शुरू हुआ", TarapurConstants.verificationStatusLabel(TarapurConstants.VERIFY_INITIATED))
     assertEquals("बाकी है", TarapurConstants.verificationStatusLabel(TarapurConstants.VERIFY_NOT_STARTED))
+  }
+
+  @Test
+  fun madadHelpers_returnFiniteTarapurCoordsAndHindiDates() {
+    val (lat, lng) = approximateTarapurWardCoords(TarapurConstants.AREAS[9])
+    assertTrue(lat.isFinite() && lat in 24.5..26.0)
+    assertTrue(lng.isFinite() && lng in 86.0..87.5)
+    assertEquals("कल (Tomorrow)", friendlyEndDateLabel("Tomorrow"))
+    assertEquals("आज (Today)", friendlyEndDateLabel("Today"))
+    assertEquals("27 Dec 2026", friendlyEndDateLabel("27 Dec 2026"))
   }
 }
