@@ -1,12 +1,16 @@
 package com.example
 
+import android.Manifest
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -30,6 +34,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -93,10 +98,13 @@ import com.example.ui.security.ContentProtectionProvider
 import com.example.ui.security.blockClipboardKeyEvents
 import com.example.ui.theme.LocalTarapurColors
 import com.example.ui.theme.TarapurTheme
+import com.example.util.AppLanguageStore
 import com.example.util.ExternalIntentHelper
+import com.example.util.LocalAppLanguage
 import com.example.util.NetworkStatusMonitor
 import com.example.util.SecurityCheckResult
 import com.example.util.SecurityGuard
+import com.example.util.TarapurAlertNotifier
 import java.util.Locale
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -205,6 +213,7 @@ fun AppRoot() {
     val themePreferences = remember(context) { ThemePreferences(context) }
     val themeMode by themePreferences.themeModeFlow.collectAsStateWithLifecycle(initialValue = AppThemeMode.LIGHT)
     val useDynamicColor by themePreferences.dynamicColorFlow.collectAsStateWithLifecycle(initialValue = false)
+    val appLanguage by AppLanguageStore.currentLanguage.collectAsStateWithLifecycle()
     val isSystemDark = isSystemInDarkTheme()
     val isDarkMode = when (themeMode) {
         AppThemeMode.LIGHT -> false
@@ -270,6 +279,7 @@ fun AppRoot() {
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
+    CompositionLocalProvider(LocalAppLanguage provides appLanguage) {
     TarapurTheme(darkTheme = isDarkMode, dynamicColor = useDynamicColor) {
         val user = currentUser
         when {
@@ -340,6 +350,7 @@ fun AppRoot() {
                 }
             }
         }
+    }
     }
 }
 
@@ -432,7 +443,120 @@ private fun TarapurMainShell(
     val myPostedForumPostsState by viewModel.myPostedForumPostsState.collectAsStateWithLifecycle()
     val activeChatConversationsState by viewModel.activeChatConversationsState.collectAsStateWithLifecycle()
     val myApplicationsState by viewModel.myApplicationsState.collectAsStateWithLifecycle()
+    val appliedTaskIds by viewModel.appliedTaskIds.collectAsStateWithLifecycle()
     val incomingTaskApplicationsState by viewModel.incomingTaskApplicationsState.collectAsStateWithLifecycle()
+
+    // Request notification permission once on Android 13+ for signed-in users so ringing alerts work
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            TarapurAlertNotifier.ensureChannel(context)
+        }
+    }
+    LaunchedEffect(currentUserId) {
+        if (!currentUserId.isNullOrBlank() &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            TarapurAlertNotifier.shouldAskPermissionOnce(context)
+        ) {
+            TarapurAlertNotifier.markAskedPermission(context)
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    // Real-time ringing alert monitor for Task Posters (new helper applied / helper GPS arrived)
+    var incomingAlertsPrimed by remember(currentUserId) { mutableStateOf(false) }
+    LaunchedEffect(incomingTaskApplicationsState, currentUserId) {
+        if (currentUserId.isNullOrBlank()) return@LaunchedEffect
+        val list = (incomingTaskApplicationsState as? UiState.Success)?.data ?: return@LaunchedEffect
+        val seenKeys = TarapurAlertNotifier.loadNotifiedEventKeys(context).toMutableSet()
+        if (!incomingAlertsPrimed) {
+            incomingAlertsPrimed = true
+            // Seed existing docs so app startup never replays old alerts
+            list.forEach { app ->
+                seenKeys.add("inc_apply_${app.id}")
+                if (app.helperLat != null && app.helperLng != null) {
+                    seenKeys.add("inc_gps_${app.id}")
+                }
+            }
+            TarapurAlertNotifier.saveNotifiedEventKeys(context, seenKeys)
+            return@LaunchedEffect
+        }
+        var changed = false
+        list.forEach { app ->
+            val applyKey = "inc_apply_${app.id}"
+            if (app.status == TarapurConstants.APP_STATUS_APPLIED && seenKeys.add(applyKey)) {
+                changed = true
+                TarapurAlertNotifier.notifyNewHelperApplied(
+                    context = context,
+                    helperName = app.helperName,
+                    taskTitle = app.taskTitle,
+                    notificationId = applyKey.hashCode()
+                )
+            }
+            val gpsKey = "inc_gps_${app.id}"
+            if (app.status == TarapurConstants.APP_STATUS_ACCEPTED &&
+                app.helperLat != null && app.helperLng != null &&
+                seenKeys.add(gpsKey)
+            ) {
+                changed = true
+                TarapurAlertNotifier.notifyLiveLocationArrived(
+                    context = context,
+                    taskTitle = app.taskTitle,
+                    fromCreator = false,
+                    notificationId = gpsKey.hashCode()
+                )
+            }
+        }
+        if (changed) TarapurAlertNotifier.saveNotifiedEventKeys(context, seenKeys)
+    }
+
+    // Real-time ringing alert monitor for Helpers (accepted by poster / poster GPS arrived)
+    var myAppsAlertsPrimed by remember(currentUserId) { mutableStateOf(false) }
+    LaunchedEffect(myApplicationsState, currentUserId) {
+        if (currentUserId.isNullOrBlank()) return@LaunchedEffect
+        val list = (myApplicationsState as? UiState.Success)?.data ?: return@LaunchedEffect
+        val seenKeys = TarapurAlertNotifier.loadNotifiedEventKeys(context).toMutableSet()
+        if (!myAppsAlertsPrimed) {
+            myAppsAlertsPrimed = true
+            list.forEach { app ->
+                if (app.status == TarapurConstants.APP_STATUS_ACCEPTED) {
+                    seenKeys.add("my_acc_${app.id}")
+                }
+                if (app.creatorLat != null && app.creatorLng != null) {
+                    seenKeys.add("my_gps_${app.id}")
+                }
+            }
+            TarapurAlertNotifier.saveNotifiedEventKeys(context, seenKeys)
+            return@LaunchedEffect
+        }
+        var changed = false
+        list.forEach { app ->
+            val accKey = "my_acc_${app.id}"
+            if (app.status == TarapurConstants.APP_STATUS_ACCEPTED && seenKeys.add(accKey)) {
+                changed = true
+                TarapurAlertNotifier.notifyHelperAccepted(
+                    context = context,
+                    taskTitle = app.taskTitle,
+                    notificationId = accKey.hashCode()
+                )
+            }
+            val gpsKey = "my_gps_${app.id}"
+            if (app.status == TarapurConstants.APP_STATUS_ACCEPTED &&
+                app.creatorLat != null && app.creatorLng != null &&
+                seenKeys.add(gpsKey)
+            ) {
+                changed = true
+                TarapurAlertNotifier.notifyLiveLocationArrived(
+                    context = context,
+                    taskTitle = app.taskTitle,
+                    fromCreator = true,
+                    notificationId = gpsKey.hashCode()
+                )
+            }
+        }
+        if (changed) TarapurAlertNotifier.saveNotifiedEventKeys(context, seenKeys)
+    }
     val myComplaintsState by viewModel.myComplaintsState.collectAsStateWithLifecycle()
     val sevaScoreSummary by viewModel.sevaScoreSummary.collectAsStateWithLifecycle()
     val activeTrackingAppId by viewModel.activeTrackingAppId.collectAsStateWithLifecycle()
@@ -893,7 +1017,12 @@ private fun TarapurMainShell(
                             onOpenOfflineGuide = viewModel::openOfflineGuide,
                             showSupportFooter = supportUpiSettings.enabled,
                             onOpenSupportModal = { showSupportModal = true },
-                            bottomContentPadding = contentBottomPadding
+                            bottomContentPadding = contentBottomPadding,
+                            appliedTaskIds = appliedTaskIds,
+                            onOpenMyTasks = {
+                                viewModel.selectTab(MainTab.MY_TASKS)
+                                viewModel.selectMyTasksSubTab(1)
+                            }
                         )
 
                         MainTab.FORUM -> CommunityForumScreen(

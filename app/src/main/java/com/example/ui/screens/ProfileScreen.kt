@@ -82,6 +82,10 @@ import com.example.ui.theme.BrightLimeGreen
 import com.example.ui.theme.DeepForestGreen
 import com.example.ui.theme.ForestCardDark
 import com.example.ui.theme.ForestElevated
+import com.example.util.AppLanguage
+import com.example.util.AppLanguageStore
+import com.example.util.LocalAppLanguage
+import com.example.util.tr
 import com.example.ui.theme.LocalTarapurColors
 import com.example.ui.theme.PureWhite
 
@@ -547,6 +551,13 @@ fun ProfileScreen(
                     onOpenForumTab = onOpenForumTab,
                     onOpenCreateTask = onOpenCreateTask,
                     onOpenMyPostedTasksTab = onOpenMyPostedTasksTab,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+
+            // App Language Selector Card (Instant Hindi / English Toggle)
+            item {
+                AppLanguageSettingsCard(
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
@@ -1596,5 +1607,71 @@ private fun KycDetailRow(
             fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f)
         )
+    }
+}
+
+@Composable
+private fun AppLanguageSettingsCard(
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val colors = LocalTarapurColors.current
+    val currentLang = LocalAppLanguage.current
+    Surface(
+        color = colors.cardSurface,
+        shape = RoundedCornerShape(22.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, colors.limeTintBorder, RoundedCornerShape(22.dp))
+            .testTag("profile_language_card")
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Text(
+                text = tr("ऐप की भाषा (Language)", "App Language (भाषा)"),
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.headingAccent,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = tr(
+                    "हिंदी या English में तुरंत बदलें — बिना ऐप बंद किए।",
+                    "Switch between Hindi and English instantly without restarting."
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkSecondary
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                AppLanguage.entries.forEach { lang ->
+                    val selected = currentLang == lang
+                    Surface(
+                        color = if (selected) BrightLimeGreen else colors.subtleSurface,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .border(
+                                1.2.dp,
+                                if (selected) DeepForestGreen else colors.cardBorder,
+                                RoundedCornerShape(14.dp)
+                            )
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { AppLanguageStore.setLanguage(context, lang) }
+                            .testTag("profile_lang_${lang.code}")
+                    ) {
+                        Text(
+                            text = if (lang == AppLanguage.HINDI) "हिंदी (Hindi)" else "English (अंग्रेज़ी)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (selected) DeepForestGreen else colors.inkPrimary,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(vertical = 12.dp, horizontal = 10.dp)
+                        )
+                    }
+                }
+            }
+        }
     }
 }

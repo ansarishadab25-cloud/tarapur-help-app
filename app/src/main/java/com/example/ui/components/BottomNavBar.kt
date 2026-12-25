@@ -56,6 +56,7 @@ import com.example.ui.theme.DeepForestGreen
 import com.example.ui.theme.ForestElevated
 import com.example.ui.theme.LocalTarapurColors
 import com.example.ui.theme.PureWhite
+import com.example.util.tr
 
 @Composable
 fun TarapurBottomNavBar(
@@ -90,7 +91,7 @@ fun TarapurBottomNavBar(
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
                 BottomNavItem(
-                    label = stringResource(R.string.nav_home),
+                    label = tr("होम", "Home"),
                     selected = selectedTab == MainTab.HOME,
                     selectedIcon = Icons.Filled.Home,
                     unselectedIcon = Icons.Outlined.Home,
@@ -100,7 +101,7 @@ fun TarapurBottomNavBar(
                 )
 
                 BottomNavItem(
-                    label = stringResource(R.string.nav_forum),
+                    label = tr("चर्चा", "Forum"),
                     selected = selectedTab == MainTab.FORUM,
                     selectedIcon = Icons.Filled.Forum,
                     unselectedIcon = Icons.Outlined.Forum,
@@ -159,14 +160,14 @@ fun TarapurBottomNavBar(
                                 } else {
                                     Icons.Outlined.AccountBalance
                                 },
-                                contentDescription = stringResource(R.string.nav_sarkari_seva),
+                                contentDescription = tr("सरकारी", "Sarkari"),
                                 tint = DeepForestGreen,
                                 modifier = Modifier.size(26.dp)
                             )
                         }
                         Spacer(Modifier.height(3.dp))
                         Text(
-                            text = stringResource(R.string.nav_sarkari_seva),
+                            text = tr("सरकारी", "Sarkari"),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.ExtraBold,
                             color = if (selectedTab == MainTab.SARKARI_SEVA) BrightLimeGreen else PureWhite,
@@ -177,7 +178,7 @@ fun TarapurBottomNavBar(
                 }
 
                 BottomNavItem(
-                    label = stringResource(R.string.nav_my_tasks),
+                    label = tr("मदद", "Help"),
                     selected = selectedTab == MainTab.MY_TASKS,
                     selectedIcon = Icons.Filled.Assignment,
                     unselectedIcon = Icons.Outlined.Assignment,
@@ -187,7 +188,7 @@ fun TarapurBottomNavBar(
                 )
 
                 BottomNavItem(
-                    label = stringResource(R.string.nav_profile),
+                    label = tr("प्रोफ़ाइल", "Profile"),
                     selected = selectedTab == MainTab.PROFILE,
                     selectedIcon = Icons.Filled.Person,
                     unselectedIcon = Icons.Outlined.Person,

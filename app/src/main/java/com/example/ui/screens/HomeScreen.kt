@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -57,6 +58,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -98,8 +100,12 @@ import com.example.ui.theme.ForestCardDark
 import com.example.ui.theme.ForestElevated
 import com.example.ui.theme.LocalTarapurColors
 import com.example.ui.theme.PureWhite
+import com.example.util.AppLanguage
+import com.example.util.AppLanguageStore
 import com.example.util.ExternalIntentHelper
+import com.example.util.LocalAppLanguage
 import com.example.util.WhatsAppHelper
+import com.example.util.tr
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -129,11 +135,16 @@ fun HomeScreen(
     onOpenOfflineGuide: () -> Unit,
     showSupportFooter: Boolean,
     onOpenSupportModal: () -> Unit,
-    bottomContentPadding: androidx.compose.ui.unit.Dp
+    bottomContentPadding: androidx.compose.ui.unit.Dp,
+    appliedTaskIds: Set<String> = emptySet(),
+    onOpenMyTasks: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val colors = LocalTarapurColors.current
-    val tasks = (opportunitiesState as? UiState.Success)?.data ?: TarapurConstants.DEMO_TARAPUR_TASKS
+    val rawTasks = (opportunitiesState as? UiState.Success)?.data.orEmpty()
+    val tasks = remember(rawTasks, appliedTaskIds) {
+        rawTasks.filter { it.id !in appliedTaskIds }
+    }
     val pullRefreshState = rememberPullToRefreshState()
 
     Box(
@@ -240,11 +251,33 @@ fun HomeScreen(
 
                             Spacer(Modifier.width(6.dp))
 
-                            // Quick Dark/Light Mode Toggle (48dp touch target)
+                            // Quick 1-Tap Hindi / English Language Toggle
+                            val isEnglish = LocalAppLanguage.current == AppLanguage.ENGLISH
+                            Surface(
+                                color = ForestElevated,
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .border(1.dp, BrightLimeGreen.copy(alpha = 0.35f), RoundedCornerShape(50))
+                                    .clickable { AppLanguageStore.toggle(context) }
+                                    .testTag("home_lang_toggle_button")
+                            ) {
+                                Text(
+                                    text = if (isEnglish) "हि" else "EN",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = BrightLimeGreen,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                                )
+                            }
+
+                            Spacer(Modifier.width(4.dp))
+
+                            // Quick Dark/Light Mode Toggle (44dp touch target)
                             IconButton(
                                 onClick = { onToggleDarkMode(!isDarkMode) },
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(40.dp)
                                     .testTag("home_theme_toggle_button")
                             ) {
                                 Box(
@@ -558,13 +591,13 @@ fun HomeScreen(
                     ) {
                         Column {
                             Text(
-                                text = stringResource(R.string.section_nearby_opportunities),
+                                text = tr("आस-पास के काम", "Nearby Help Requests"),
                                 style = MaterialTheme.typography.headlineSmall,
                                 color = colors.headingAccent,
                                 fontWeight = FontWeight.ExtraBold
                             )
                             Text(
-                                text = "काम चुनें और पड़ोसियों की मदद करें",
+                                text = tr("काम चुनें और पड़ोसियों की मदद करें", "Pick a task and help neighbors"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.inkSecondary
                             )
@@ -575,7 +608,11 @@ fun HomeScreen(
                             modifier = Modifier.border(1.dp, colors.limeTintBorder, RoundedCornerShape(50))
                         ) {
                             Text(
-                                text = "${tasks.size} काम खुले",
+                                text = if (tasks.isEmpty()) {
+                                    tr("0 काम खुले", "0 open")
+                                } else {
+                                    tr("${tasks.size} काम खुले", "${tasks.size} open")
+                                },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = colors.limeTintFg,
                                 fontWeight = FontWeight.Bold,
@@ -724,23 +761,31 @@ fun HomeScreen(
                             }
                             Spacer(Modifier.height(12.dp))
                             Text(
-                                text = "अभी कोई काम नहीं मिला",
+                                text = tr("अभी कोई काम खुला नहीं है", "No open help requests right now"),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = colors.inkPrimary,
                                 fontWeight = FontWeight.Bold
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "फ़िल्टर हटाकर देखें या नया काम पोस्ट करें।",
+                                text = if (searchQuery.isNotBlank() || selectedAreaFilter != "All Areas" || selectedCategoryFilter != "All") {
+                                    tr("फ़िल्टर हटाकर देखें या नया काम पोस्ट करें।", "Clear filters or post a new request.")
+                                } else {
+                                    tr("पहला काम पोस्ट करके तारापुर में मदद शुरू करें।", "Be the first to post a real help request in Tarapur.")
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.inkSecondary
                             )
                             Spacer(Modifier.height(14.dp))
                             Button(
                                 onClick = {
-                                    onSearchQueryChange("")
-                                    onAreaFilterChange("All Areas")
-                                    onCategoryFilterChange("All")
+                                    if (searchQuery.isNotBlank() || selectedAreaFilter != "All Areas" || selectedCategoryFilter != "All") {
+                                        onSearchQueryChange("")
+                                        onAreaFilterChange("All Areas")
+                                        onCategoryFilterChange("All")
+                                    } else {
+                                        onOpenCreateTask(TarapurConstants.CATEGORY_QUICK_HELP)
+                                    }
                                 },
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = colors.primaryActionBg,
@@ -748,7 +793,14 @@ fun HomeScreen(
                                 ),
                                 shape = RoundedCornerShape(14.dp)
                             ) {
-                                Text("सभी काम देखें", fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = if (searchQuery.isNotBlank() || selectedAreaFilter != "All Areas" || selectedCategoryFilter != "All") {
+                                        tr("फ़िल्टर हटाएँ", "Clear Filters")
+                                    } else {
+                                        tr("मदद माँगें (नया काम)", "Post Help Request")
+                                    },
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                     }
@@ -759,6 +811,7 @@ fun HomeScreen(
                         task = task,
                         isOwnTask = !task.demoItem && currentUserId != null && task.userId == currentUserId,
                         onApplyClick = { onApplyClick(task) },
+                        onOpenOwnTask = onOpenMyTasks,
                         onCallClick = {
                             ExternalIntentHelper.dialHelpline(context, task.whatsappNumber)
                         },
@@ -888,13 +941,13 @@ private fun HeroNeedHelpCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = stringResource(R.string.hero_title),
+                    text = tr("क्या मदद चाहिए?", "Need help?"),
                     style = MaterialTheme.typography.headlineMedium,
                     color = DeepForestGreen,
                     fontWeight = FontWeight.ExtraBold
                 )
 
-                // Breathing live helpers badge
+                // Breathing live service badge (no fake hardcoded helper counts!)
                 Surface(
                     color = DeepForestGreen,
                     shape = RoundedCornerShape(50)
@@ -909,7 +962,7 @@ private fun HeroNeedHelpCard(
                         )
                         Spacer(Modifier.width(3.dp))
                         Text(
-                            text = stringResource(R.string.hero_helpers_badge),
+                            text = tr("सीधी मदद सेवा", "Direct Help"),
                             style = MaterialTheme.typography.labelSmall,
                             color = BrightLimeGreen,
                             fontWeight = FontWeight.Bold
@@ -921,7 +974,10 @@ private fun HeroNeedHelpCard(
             Spacer(Modifier.height(4.dp))
 
             Text(
-                text = stringResource(R.string.hero_subtitle),
+                text = tr(
+                    "तुरंत मदद, सामान, मरम्मत या सरकारी काम — बस 1 टैप में।",
+                    "Quick help, pickup, repair, or Sarkari seva — in 1 tap."
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = DeepForestGreen.copy(alpha = 0.85f),
                 fontWeight = FontWeight.Medium
@@ -1173,6 +1229,7 @@ private fun OpportunityCard(
     task: HelpTask,
     isOwnTask: Boolean,
     onApplyClick: () -> Unit,
+    onOpenOwnTask: () -> Unit = {},
     onCallClick: () -> Unit,
     onWhatsAppClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -1422,6 +1479,23 @@ private fun OpportunityCard(
                         )
                     }
                 }
+            } else if (isOwnTask) {
+                OutlinedButton(
+                    onClick = onOpenOwnTask,
+                    border = BorderStroke(1.2.dp, colors.limeTintBorder),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("own_task_view_btn_${task.id}")
+                ) {
+                    Text(
+                        text = tr("आपकी पोस्ट • मेरे काम में देखें", "Your Post • View in My Tasks"),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.headingAccent,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1446,7 +1520,7 @@ private fun OpportunityCard(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = stringResource(R.string.action_apply_helper),
+                            text = tr("मदद करें", "Help"),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold
                         )

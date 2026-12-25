@@ -3,7 +3,7 @@
     <string name="location_label">आपका इलाका</string>
     <string name="location_value">तारापुर, मुंगेर (813221)</string>
     <string name="hero_title">क्या मदद चाहिए?</string>
-    <string name="hero_helpers_badge">4 मददगार पास में</string>
+    <string name="hero_helpers_badge">सीधी मदद सेवा</string>
     <string name="hero_subtitle">तुरंत मदद, सामान, मरम्मत या सरकारी काम — बस 1 टैप में।</string>
     <string name="action_create_task">मदद माँगें (नया काम)</string>
     <string name="section_nearby_opportunities">आस-पास के काम</string>

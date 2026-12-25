@@ -744,15 +744,31 @@ class TarapurRepository(
             } ?: TarapurConstants.VERIFY_NOT_STARTED
             val safeSkill = helperProfile?.kycPrimarySkill.orEmpty().trim().take(100)
 
-            require(cleanMsg.length in 3..400) { "Please write a short note (3-400 characters)." }
-            require(cleanPhone.length in 10..15) { "Enter a valid 10-digit WhatsApp/mobile number." }
+            require(cleanMsg.length in 3..400) { "कृपया छोटा संदेश लिखें (3-400 अक्षर)।" }
+            require(cleanPhone.length in 10..15) { "सही 10 अंकों का WhatsApp / मोबाइल नंबर डालें।" }
+            require(task.userId.isBlank() || task.userId != uid) {
+                "आप अपने खुद के काम पर मदद के लिए आवेदन नहीं कर सकते।"
+            }
+
+            val cleanTaskId = task.id.ifBlank { "task_${System.currentTimeMillis()}" }.take(128)
+            val existingApps = db.collection("helper_applications")
+                .whereEqualTo("userId", uid)
+                .get()
+                .await()
+            val hasActiveDuplicate = existingApps.documents.any { doc ->
+                doc.getString("taskId") == cleanTaskId &&
+                    doc.getString("status") != TarapurConstants.APP_STATUS_COMPLETED
+            }
+            require(!hasActiveDuplicate) {
+                "आप पहले ही इस काम के लिए आवेदन कर चुके हैं — 'मेरी मदद' में देखें।"
+            }
 
             val docRef = db.collection("helper_applications").document()
             docPath = docRef.path
             val payload = mapOf(
                 "userId" to uid,
                 "helperName" to cleanName.take(80),
-                "taskId" to task.id.ifBlank { "task_${System.currentTimeMillis()}" }.take(128),
+                "taskId" to cleanTaskId,
                 "taskTitle" to task.title.take(120),
                 "taskCategory" to task.category,
                 "taskArea" to task.area,
@@ -813,7 +829,9 @@ class TarapurRepository(
         return try {
             requireUserId()
             require(applicationId.isNotBlank()) { "Application ID required." }
-            require(lat in -90.0..90.0 && lng in -180.0..180.0) { "Invalid GPS coordinates." }
+            require(lat.isFinite() && lng.isFinite() && lat in -90.0..90.0 && lng in -180.0..180.0) {
+                "अमान्य GPS लोकेशन।"
+            }
             val payload = if (isCreator) {
                 mapOf(
                     "creatorLat" to lat,

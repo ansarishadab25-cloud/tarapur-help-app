@@ -107,11 +107,13 @@ import com.example.ui.theme.ForestCardDark
 import com.example.ui.theme.ForestElevated
 import com.example.ui.theme.LocalTarapurColors
 import com.example.ui.theme.PureWhite
+import com.example.util.AppLanguageStore
 import com.example.util.ExternalIntentHelper
 import com.example.util.WhatsAppHelper
+import com.example.util.isEnglishMode
+import com.example.util.tr
 
 private val AmberActivePill = Color(0xFFFFC928)
-private val SkyActivePill = Color(0xFF9CE7FF)
 
 @Composable
 fun MyTasksScreen(
@@ -141,23 +143,24 @@ fun MyTasksScreen(
     bottomContentPadding: Dp
 ) {
     val context = LocalContext.current
+    val isEnglish = isEnglishMode()
     val colors = LocalTarapurColors.current
     var showComplaintModal by remember { mutableStateOf(false) }
     var showUpdatesSheet by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<HelpTask?>(null) }
     var readUpdateIds by remember { mutableStateOf(UpdatesReadStore.loadReadIds(context)) }
+    val isComplaintsStandalone = selectedSubTab == 2
 
     val postedTasksList = (postedTasksState as? UiState.Success)?.data.orEmpty()
     val incomingList = (incomingApplicationsState as? UiState.Success)?.data.orEmpty()
     val myAppsList = (applicationsState as? UiState.Success)?.data.orEmpty()
-    val complaintsList = (complaintsState as? UiState.Success)?.data.orEmpty()
 
-    val updateItems = remember(postedTasksList, incomingList, myAppsList, complaintsList) {
+    val updateItems = remember(postedTasksList, incomingList, myAppsList, isEnglish) {
         buildRealTarapurUpdates(
             postedTasks = postedTasksList,
             incomingApplications = incomingList,
             myApplications = myAppsList,
-            complaints = complaintsList
+            isEnglish = isEnglish
         )
     }
     val unreadUpdatesCount = remember(updateItems, readUpdateIds) {
@@ -229,7 +232,7 @@ fun MyTasksScreen(
                 .widthIn(max = 680.dp)
                 .fillMaxSize()
         ) {
-            // Clean Deep Forest Green Header with Updates Bell & Pill Switcher
+            // Clean Deep Forest Green Header — strictly Help-only (2 tabs) unless opened from Sarkari Seva Shikayat
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -254,7 +257,9 @@ fun MyTasksScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(
-                        onClick = onNavigateBack,
+                        onClick = {
+                            if (isComplaintsStandalone) onSelectSubTab(0) else onNavigateBack()
+                        },
                         modifier = Modifier
                             .size(46.dp)
                             .clip(CircleShape)
@@ -263,7 +268,7 @@ fun MyTasksScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "पीछे जाएँ",
+                            contentDescription = tr("पीछे जाएँ", "Go back"),
                             tint = BrightLimeGreen,
                             modifier = Modifier.size(21.dp)
                         )
@@ -271,100 +276,128 @@ fun MyTasksScreen(
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "मेरे काम",
+                            text = if (isComplaintsStandalone) {
+                                tr("मेरी शिकायतें", "My Complaints")
+                            } else {
+                                tr("मदद", "Help")
+                            },
                             style = MaterialTheme.typography.headlineMedium,
                             color = PureWhite,
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
-                            text = "मदद, पोस्ट काम और शिकायतें",
+                            text = if (isComplaintsStandalone) {
+                                tr("सरकारी सेवा में सहेजे गए पत्र", "Saved letters from Sarkari Seva")
+                            } else {
+                                tr("सिर्फ़ मदद और मेरे काम", "Helping others & my posted tasks")
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             color = PureWhite.copy(alpha = 0.78f)
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(CircleShape)
-                            .background(ForestElevated)
-                            .clickable { showUpdatesSheet = true }
-                            .testTag("mytasks_updates_bell_button"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Notifications,
-                            contentDescription = "सूचनाएँ",
-                            tint = BrightLimeGreen,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        if (unreadUpdatesCount > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(top = 5.dp, end = 5.dp)
-                                    .size(18.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFFFF6D00)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = if (unreadUpdatesCount > 9) "9+" else "$unreadUpdatesCount",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = PureWhite,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
+                    if (!isComplaintsStandalone) {
+                        Surface(
+                            color = ForestElevated,
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .border(1.dp, BrightLimeGreen.copy(alpha = 0.35f), RoundedCornerShape(50))
+                                .clickable { AppLanguageStore.toggle(context) }
+                                .testTag("mytasks_lang_toggle_button")
+                        ) {
+                            Text(
+                                text = if (isEnglish) "हि" else "EN",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = BrightLimeGreen,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(ForestElevated)
+                                .clickable { showUpdatesSheet = true }
+                                .testTag("mytasks_updates_bell_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Notifications,
+                                contentDescription = tr("मदद सूचनाएँ", "Help updates"),
+                                tint = BrightLimeGreen,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            if (unreadUpdatesCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = 5.dp, end = 5.dp)
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFFF6D00)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (unreadUpdatesCount > 9) "9+" else "$unreadUpdatesCount",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = PureWhite,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
                             }
                         }
                     }
                 }
-                Spacer(Modifier.height(14.dp))
 
-                // Rounded Dark-Forest Segmented Pill Switcher (Lime / Amber / Sky active pills)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(50))
-                        .background(ForestCardDark)
-                        .border(1.dp, PureWhite.copy(alpha = 0.08f), RoundedCornerShape(50))
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    val tabs = listOf(
-                        stringResource(R.string.tab_helping_others),
-                        stringResource(R.string.tab_my_posted_tasks),
-                        stringResource(R.string.tab_meri_shikayatein)
-                    )
-                    tabs.forEachIndexed { index, title ->
-                        val selected = selectedSubTab == index
-                        val targetBg = when {
-                            !selected -> Color.Transparent
-                            index == 0 -> BrightLimeGreen
-                            index == 1 -> AmberActivePill
-                            else -> SkyActivePill
-                        }
-                        val pillBg by animateColorAsState(
-                            targetValue = targetBg,
-                            animationSpec = tween(220),
-                            label = "mytasks_pill_bg_$index"
+                // Pure 2-Tab Help Switcher ONLY (no complaints mixed in!)
+                if (!isComplaintsStandalone) {
+                    Spacer(Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(50))
+                            .background(ForestCardDark)
+                            .border(1.dp, PureWhite.copy(alpha = 0.08f), RoundedCornerShape(50))
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        val tabs = listOf(
+                            tr("मेरी मदद", "Helping Others"),
+                            tr("मेरे काम", "My Posted Tasks")
                         )
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(50))
-                                .background(pillBg)
-                                .clickable { onSelectSubTab(index) }
-                                .padding(vertical = 10.dp, horizontal = 6.dp)
-                                .testTag("mytasks_tab_$index"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = title,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (selected) DeepForestGreen else PureWhite.copy(alpha = 0.85f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        tabs.forEachIndexed { index, title ->
+                            val selected = selectedSubTab == index
+                            val targetBg = when {
+                                !selected -> Color.Transparent
+                                index == 0 -> BrightLimeGreen
+                                else -> AmberActivePill
+                            }
+                            val pillBg by animateColorAsState(
+                                targetValue = targetBg,
+                                animationSpec = tween(220),
+                                label = "mytasks_pill_bg_$index"
                             )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(pillBg)
+                                    .clickable { onSelectSubTab(index) }
+                                    .padding(vertical = 11.dp, horizontal = 8.dp)
+                                    .testTag("mytasks_tab_$index"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (selected) DeepForestGreen else PureWhite.copy(alpha = 0.85f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
