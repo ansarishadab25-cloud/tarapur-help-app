@@ -197,6 +197,7 @@ fun KycVerificationModal(
                 !profile?.kycAadhaarEsignRef.isNullOrBlank()
         )
     }
+    var showEsignSheet by remember { mutableStateOf(false) }
     var showOptionalDigitalFlow by remember {
         mutableStateOf(
             digiLockerStatus != TarapurConstants.VERIFY_NOT_STARTED ||
@@ -941,31 +942,7 @@ fun KycVerificationModal(
                         }
 
                         OutlinedButton(
-                            onClick = {
-                                val nextMethod = when (verificationMethod) {
-                                    "Manual ID" -> "Aadhaar eSign"
-                                    "DigiLocker" -> "DigiLocker + Aadhaar eSign"
-                                    else -> verificationMethod
-                                }
-                                verificationMethod = nextMethod
-                                val nextStatus = if (aadhaarEsignStatus == TarapurConstants.VERIFY_NOT_STARTED) {
-                                    TarapurConstants.VERIFY_INITIATED
-                                } else {
-                                    aadhaarEsignStatus
-                                }
-                                aadhaarEsignStatus = nextStatus
-                                if (nextStatus != TarapurConstants.VERIFY_VERIFIED) {
-                                    onRecordVerificationStep(
-                                        null,
-                                        nextStatus,
-                                        null,
-                                        aadhaarEsignRef.trim().ifBlank { null },
-                                        nextMethod,
-                                        "Aadhaar eSign शुरू हुआ! वापस आकर Transaction ID भरें।"
-                                    )
-                                }
-                                ExternalIntentHelper.openOfficialPortal(context, TarapurConstants.AADHAAR_ESIGN_PORTAL_URL)
-                            },
+                            onClick = { showEsignSheet = true },
                             border = BorderStroke(1.2.dp, colors.limeTintBorder),
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp),
@@ -976,13 +953,13 @@ fun KycVerificationModal(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.VerifiedUser,
-                                contentDescription = "Aadhaar eSign",
+                                contentDescription = "e-Hastakshar / eSign",
                                 tint = colors.headingAccent,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                text = "Aadhaar eSign",
+                                text = "e-Hastakshar",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.headingAccent,
                                 fontWeight = FontWeight.ExtraBold,
@@ -1157,6 +1134,63 @@ fun KycVerificationModal(
 
             Spacer(Modifier.height(16.dp))
         }
+    }
+
+    if (showEsignSheet) {
+        EsignHastaksharSheet(
+            initialReference = aadhaarEsignRef,
+            initialConsentChecked = eSignConsentChecked,
+            onDismiss = { showEsignSheet = false },
+            onPortalLaunched = { modeLabel, _ ->
+                val nextMethod = when (verificationMethod) {
+                    "Manual ID" -> "Aadhaar eSign"
+                    "DigiLocker" -> "DigiLocker + Aadhaar eSign"
+                    else -> verificationMethod
+                }
+                verificationMethod = nextMethod
+                val nextStatus = if (aadhaarEsignStatus == TarapurConstants.VERIFY_NOT_STARTED) {
+                    TarapurConstants.VERIFY_INITIATED
+                } else {
+                    aadhaarEsignStatus
+                }
+                aadhaarEsignStatus = nextStatus
+                if (nextStatus != TarapurConstants.VERIFY_VERIFIED) {
+                    onRecordVerificationStep(
+                        null,
+                        nextStatus,
+                        null,
+                        aadhaarEsignRef.trim().ifBlank { null },
+                        nextMethod,
+                        "Aadhaar eSign ($modeLabel) शुरू हुआ! वापस आकर Transaction ID सेव करें।"
+                    )
+                }
+            },
+            onSaveReference = { refId, modeLabel, consent ->
+                val nextMethod = when (verificationMethod) {
+                    "Manual ID" -> "Aadhaar eSign"
+                    "DigiLocker" -> "DigiLocker + Aadhaar eSign"
+                    else -> verificationMethod
+                }
+                verificationMethod = nextMethod
+                aadhaarEsignRef = refId
+                eSignConsentChecked = consent
+                val nextStatus = if (aadhaarEsignStatus == TarapurConstants.VERIFY_VERIFIED) {
+                    TarapurConstants.VERIFY_VERIFIED
+                } else {
+                    TarapurConstants.VERIFY_SUBMITTED
+                }
+                aadhaarEsignStatus = nextStatus
+                onRecordVerificationStep(
+                    null,
+                    nextStatus,
+                    null,
+                    refId,
+                    nextMethod,
+                    "e-Hastakshar ($modeLabel) रेफ़रेंस सेव हो गया! KYC सबमिट करके Admin जाँच पूरी करवाएँ।"
+                )
+                showEsignSheet = false
+            }
+        )
     }
 }
 

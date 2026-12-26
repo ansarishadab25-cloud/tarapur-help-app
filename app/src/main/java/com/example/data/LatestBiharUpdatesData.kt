@@ -117,6 +117,30 @@ object LatestBiharUpdatesData {
     // 1. Bihar Scholarship (छात्रवृत्ति — Urgent Deadlines)
     val SCHOLARSHIP_UPDATES: List<OfficialUpdatePortalCard> = listOf(
         OfficialUpdatePortalCard(
+            id = "azim_premji_scholarship_2026_27",
+            titleHindi = "Azim Premji Scholarship 2026–27 (Round 2) — छात्राओं के लिए ₹30,000/वर्ष",
+            subtitle = "सरकारी स्कूल से 10वीं व 12वीं पास छात्राओं (बिहार सहित) को 1st Year UG/Diploma कोर्स में ₹30,000/साल (2 किश्त × ₹15,000, कुल ₹1.5 लाख तक)। मेरिट, जाति या आय की कोई शर्त नहीं। आवेदन नि:शुल्क।",
+            badge = "₹30,000 / YEAR",
+            officialDomain = "azimpremjifoundation.org",
+            url = "https://azimpremjifoundation.org/what-we-do/education/azim-premji-scholarship/applications/",
+            deadlinePill = "Round 2: 10–31 Jan 2027",
+            urgent = true,
+            reminderNote = "2024/2025 कोहोर्ट रिन्यूअल की अंतिम तिथि 31 Dec 2026। WhatsApp सहायता: 9019960536 (Mon–Fri, 9 AM–5 PM)। (नोट: shikshamarg.in उपलब्ध न होने पर जानकारी आधिकारिक azimpremjifoundation.org से ली गई है।)",
+            ctaLabel = "Open Azim Premji Portal"
+        ),
+        OfficialUpdatePortalCard(
+            id = "bseb_intermediate_portal_2026",
+            titleHindi = "BSEB Intermediate (12th व BBOSE) — Admit Card, Registration व Result",
+            subtitle = "बिहार विद्यालय परीक्षा समिति (BSEB) का आधिकारिक इंटर पोर्टल: 12th BBOSE Dec 2026 Admit Card, सत्र 2025–27 व 2026–28 रजिस्ट्रेशन/परीक्षा, BBOSE 12th June 2026 Result व Scrutiny आवेदन।",
+            badge = "BIHAR BOARD 12th",
+            officialDomain = "intermediate.biharboardonline.com",
+            url = "https://intermediate.biharboardonline.com/",
+            deadlinePill = "BBOSE Admit Card Live",
+            urgent = false,
+            reminderNote = "सिर्फ आधिकारिक BSEB लिंक से ही एडमिट कार्ड, रिजल्ट व रजिस्ट्रेशन जांचें।",
+            ctaLabel = "Open BSEB Inter Portal"
+        ),
+        OfficialUpdatePortalCard(
             id = "pms_bc_ebc_2026_27",
             titleHindi = "Bihar Post Matric Scholarship (BC / EBC 2026–27)",
             subtitle = "ऑनलाइन रजिस्ट्रेशन एवं फाइनल सबमिशन (Finalization) चालू है। समय रहते आवेदन व डॉक्यूमेंट अपलोड पूरा करें।",
@@ -182,8 +206,32 @@ object LatestBiharUpdatesData {
         )
     )
 
-    // 3. Bihar Sarkari Bharti (सरकारी भर्ती)
+    // 3. Bihar & All-India Sarkari Bharti (सरकारी भर्ती)
     val SARKARI_BHARTI_UPDATES: List<OfficialUpdatePortalCard> = listOf(
+        OfficialUpdatePortalCard(
+            id = "uiic_assistant_2026",
+            titleHindi = "UIIC Assistant Recruitment 2026 — 400 स्थायी पद (Bihar: 1 UR)",
+            subtitle = "United India Insurance Co. Ltd. (Advt HO:HRM:REC:ASST:1:2026): कुल 400 पद (27 राज्य/UT; TN 83, Kerala 58, Rajasthan 51, Bihar 1 UR)। योग्यता: किसी विषय में Graduation (30.11.2026 तक) + क्षेत्रीय भाषा। आयु: 21–30 वर्ष। शुल्क: Gen ₹1,000+GST / SC-ST-PwBD ₹250+GST। वेतन: लगभग ₹50,000/माह (मेट्रो)। चयन: Prelims (संभावित 20 Feb 2027), Mains, Language Test।",
+            badge = "APPLY OPEN • 400 POSTS",
+            officialDomain = "uiic.co.in",
+            url = "https://uiic.co.in/",
+            deadlinePill = "26 Dec 2026 – 14 Jan 2027",
+            urgent = true,
+            reminderNote = "आवेदन केवल एक State/UT के लिए कर सकते हैं। (Ref: biharhelp.in • आवेदन आधिकारिक uiic.co.in / IBPS लिंक से करें।)",
+            ctaLabel = "Open UIIC Official Site"
+        ),
+        OfficialUpdatePortalCard(
+            id = "sebi_grade_a_2026_27",
+            titleHindi = "SEBI Grade A (Assistant Manager) 2026–27 — 184 पद (7 Streams)",
+            subtitle = "Securities & Exchange Board of India (Advance Notice 23 Dec 2026): कुल 184 पद — General (125), Legal (26), IT (10), Research (10), Official Language (5), Electrical (4), Civil (4)। अधिकतम आयु: 30 वर्ष (31 Dec 2026 को)। शुल्क: UR/OBC/EWS ₹1,000+टैक्स, SC/ST/PwBD ₹100+टैक्स। बेसिक सैलरी ₹62,500 (ग्रॉस ~₹1.93L मुंबई बिना आवास)। चयन: Phase I, II व Interview।",
+            badge = "ADVANCE NOTICE • 184",
+            officialDomain = "sebi.gov.in",
+            url = "https://www.sebi.gov.in/",
+            deadlinePill = "Apply Scheduled: 29 Jan 2027",
+            urgent = false,
+            reminderNote = "विस्तृत नोटिफिकेशन व अंतिम तिथि 29 Jan 2027 को आधिकारिक sebi.gov.in पर आएगी। (Ref: biharhelp.in)",
+            ctaLabel = "Open SEBI Careers Portal"
+        ),
         OfficialUpdatePortalCard(
             id = "btsc_latest_updates",
             titleHindi = "BTSC — ताज़ा अपडेट्स (Latest Updates)",
@@ -231,8 +279,18 @@ object LatestBiharUpdatesData {
         )
     )
 
-    // 4. Bihar Sarkari Yojana (सरकारी योजनाएं)
+    // 4. Bihar & Central Sarkari Yojana (सरकारी योजनाएं व आधिकारिक अपडेट)
     val SARKARI_YOJANA_UPDATES: List<OfficialUpdatePortalCard> = listOf(
+        OfficialUpdatePortalCard(
+            id = "fooddeptgoi_official_x_post",
+            titleHindi = "खाद्य एवं सार्वजनिक वितरण विभाग (@fooddeptgoi) — आधिकारिक पोस्ट",
+            subtitle = "भारत सरकार के उपभोक्ता मामले, खाद्य एवं सार्वजनिक वितरण विभाग (DFPD / NFSA) का आधिकारिक X पोस्ट। (नोट: X लॉगिन-वॉल के कारण पोस्ट का टेक्स्ट ऑटो-प्रीव्यू नहीं हो पाया — पूरा अपडेट देखने के लिए नीचे खोलें।)",
+            badge = "GOVT X POST",
+            officialDomain = "x.com/fooddeptgoi",
+            url = "https://x.com/fooddeptgoi/status/2136823300928180653?Ob=qXqMWjPvX1Gpx45BRr0&s=19",
+            reminderNote = "आधिकारिक राशन/DFPD वेबसाइट: dfpd.gov.in व nfsa.gov.in",
+            ctaLabel = "Open Official @fooddeptgoi Post"
+        ),
         OfficialUpdatePortalCard(
             id = "udyami_yojana_official",
             titleHindi = "मुख्यमंत्री उद्यमी योजना (Mukhyamantri Udyami Yojana)",

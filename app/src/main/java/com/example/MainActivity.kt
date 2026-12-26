@@ -79,6 +79,7 @@ import com.example.ui.UiState
 import com.example.ui.VoiceLanguageOption
 import com.example.ui.components.ApplyHelperModal
 import com.example.ui.components.CreateTaskWizardSheet
+import com.example.ui.components.EsignHastaksharSheet
 import com.example.ui.components.GeminiLiveVoiceSheet
 import com.example.ui.components.KycVerificationModal
 import com.example.ui.components.LoginRegisterModal
@@ -589,6 +590,7 @@ private fun TarapurMainShell(
     var wizardInitialCategory by remember { mutableStateOf(TarapurConstants.CATEGORY_QUICK_HELP) }
     var applyingTask by remember { mutableStateOf<HelpTask?>(null) }
     var showKycModal by remember { mutableStateOf(false) }
+    var showEsignHastaksharSheet by remember { mutableStateOf(false) }
     var showSupportModal by remember { mutableStateOf(false) }
     var showSosSheet by remember { mutableStateOf(false) }
     var showLiveVoiceSheet by remember { mutableStateOf(false) }
@@ -655,7 +657,7 @@ private fun TarapurMainShell(
 
     // Handle system Back cleanly across open modals, sub-pages, and main tab history
     val hasActiveModal = showAdminDeniedDialog || showLoginModal || showCreateWizard ||
-        applyingTask != null || showKycModal || showSupportModal || showSosSheet ||
+        applyingTask != null || showKycModal || showEsignHastaksharSheet || showSupportModal || showSosSheet ||
         showLiveVoiceSheet || activeChatReply != null
     BackHandler(enabled = hasActiveModal || canNavigateBack) {
         when {
@@ -673,6 +675,7 @@ private fun TarapurMainShell(
                 wizardPostedSuccess = false
             }
             applyingTask != null -> applyingTask = null
+            showEsignHastaksharSheet -> showEsignHastaksharSheet = false
             showKycModal -> showKycModal = false
             showSupportModal -> showSupportModal = false
             else -> viewModel.navigateBack()
@@ -826,6 +829,51 @@ private fun TarapurMainShell(
                     aadhaarEsignStatus = aadhaarEsignStatus,
                     onSuccess = { showKycModal = false }
                 )
+            }
+        )
+    }
+
+    if (showEsignHastaksharSheet && !isGuest) {
+        val nextEsignMethod = when (userProfile?.kycVerificationMethod) {
+            "DigiLocker", "DigiLocker + Aadhaar eSign" -> "DigiLocker + Aadhaar eSign"
+            else -> "Aadhaar eSign"
+        }
+        EsignHastaksharSheet(
+            initialReference = userProfile?.kycAadhaarEsignRef ?: "",
+            initialConsentChecked = userProfile?.aadhaarEsignStatus == TarapurConstants.VERIFY_SUBMITTED ||
+                userProfile?.aadhaarEsignStatus == TarapurConstants.VERIFY_VERIFIED ||
+                !userProfile?.kycAadhaarEsignRef.isNullOrBlank(),
+            onDismiss = { showEsignHastaksharSheet = false },
+            onPortalLaunched = { modeLabel, _ ->
+                val currentStatus = userProfile?.aadhaarEsignStatus ?: TarapurConstants.VERIFY_NOT_STARTED
+                if (currentStatus != TarapurConstants.VERIFY_VERIFIED) {
+                    val nextStatus = if (currentStatus == TarapurConstants.VERIFY_NOT_STARTED) {
+                        TarapurConstants.VERIFY_INITIATED
+                    } else {
+                        currentStatus
+                    }
+                    viewModel.recordVerificationStep(
+                        aadhaarEsignStatus = nextStatus,
+                        aadhaarEsignRef = userProfile?.kycAadhaarEsignRef?.takeIf { it.isNotBlank() },
+                        verificationMethod = nextEsignMethod,
+                        feedbackMessage = "आधिकारिक eSign ($modeLabel) पोर्टल खुला! वापस आकर Reference ID सेव करें।"
+                    )
+                }
+            },
+            onSaveReference = { refId, modeLabel, _ ->
+                val currentStatus = userProfile?.aadhaarEsignStatus ?: TarapurConstants.VERIFY_NOT_STARTED
+                val nextStatus = if (currentStatus == TarapurConstants.VERIFY_VERIFIED) {
+                    TarapurConstants.VERIFY_VERIFIED
+                } else {
+                    TarapurConstants.VERIFY_SUBMITTED
+                }
+                viewModel.recordVerificationStep(
+                    aadhaarEsignStatus = nextStatus,
+                    aadhaarEsignRef = refId,
+                    verificationMethod = nextEsignMethod,
+                    feedbackMessage = "e-Hastakshar ($modeLabel) रेफ़रेंस ID सेव हो गई! Admin जाँच के बाद सत्यापित करेंगे।"
+                )
+                showEsignHastaksharSheet = false
             }
         )
     }
@@ -1344,7 +1392,7 @@ private fun TarapurMainShell(
                                         subtitle = "Aadhaar eSign सत्यापन के लिए पहले लॉगिन करें"
                                     )
                                 } else {
-                                    showKycModal = true
+                                    showEsignHastaksharSheet = true
                                 }
                             },
                             onSelectPreferredArea = viewModel::updatePreferredArea,

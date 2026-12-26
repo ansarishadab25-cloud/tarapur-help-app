@@ -183,7 +183,7 @@ fun LatestBiharUpdatesSection(
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                text = "100% Official .gov.in / .nic.in / .ac.in / tarapurnagarpanchayat.in Only",
+                                text = "Official .gov.in / .nic.in / .ac.in / .co.in / .org & Dept. Updates",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = BrightLimeGreen,
                                 fontWeight = FontWeight.Bold
@@ -345,13 +345,13 @@ fun LatestBiharUpdatesSection(
             }
         }
 
-        // 3. Bihar Scholarship (छात्रवृत्ति — Urgent Deadlines)
+        // 3. Bihar Scholarship & Board Exams (छात्रवृत्ति व बिहार बोर्ड)
         if (selectedFilter == LatestUpdatesFilter.ALL || selectedFilter == LatestUpdatesFilter.SCHOLARSHIP) {
             UpdatesCategoryWrapperCard(
                 icon = Icons.Filled.EventAvailable,
-                badge = "Urgent Deadlines",
-                title = "3. बिहार छात्रवृत्ति (Bihar Scholarship)",
-                subtitle = "BC/EBC 2026–27 अंतिम तिथि व MedhaSoft प्रोत्साहन / DBT स्थिति",
+                badge = "Scholarships & 12th",
+                title = "3. छात्रवृत्ति व बिहार बोर्ड (Scholarships & BSEB 12th)",
+                subtitle = "Azim Premji ₹30,000/yr • BSEB Inter / BBOSE • PMS BC/EBC • MedhaSoft DBT",
                 highlightUrgent = true,
                 testTag = "updates_section_scholarship"
             ) {
@@ -385,13 +385,13 @@ fun LatestBiharUpdatesSection(
             }
         }
 
-        // 5. Bihar Sarkari Bharti (सरकारी भर्ती)
+        // 5. Bihar & All-India Sarkari Bharti (सरकारी भर्ती)
         if (selectedFilter == LatestUpdatesFilter.ALL || selectedFilter == LatestUpdatesFilter.BHARTI) {
             UpdatesCategoryWrapperCard(
                 icon = Icons.Filled.WorkspacePremium,
-                badge = "Official .gov.in Bharti",
-                title = "5. बिहार सरकारी भर्ती (Bihar Sarkari Bharti)",
-                subtitle = "BTSC Latest Updates & Recruitments • BPSC • BSSC • CSBC Bihar Police",
+                badge = "Official Bharti",
+                title = "5. सरकारी भर्ती (UIIC, SEBI, BTSC, BPSC, BSSC, CSBC)",
+                subtitle = "UIIC Assistant (400 पद) • SEBI Grade A (184 पद) • BTSC • BPSC • BSSC • Bihar Police",
                 highlightUrgent = false,
                 testTag = "updates_section_bharti"
             ) {
@@ -405,13 +405,13 @@ fun LatestBiharUpdatesSection(
             }
         }
 
-        // 6. Bihar Sarkari Yojana (सरकारी योजनाएं)
+        // 6. Bihar & Central Sarkari Yojana (सरकारी योजनाएं व आधिकारिक अपडेट)
         if (selectedFilter == LatestUpdatesFilter.ALL || selectedFilter == LatestUpdatesFilter.YOJANA) {
             UpdatesCategoryWrapperCard(
                 icon = Icons.Filled.AccountBalance,
-                badge = "Bihar Govt Schemes",
-                title = "6. बिहार सरकारी योजनाएं (Bihar Sarkari Yojana)",
-                subtitle = "मुख्यमंत्री उद्यमी योजना • 7 निश्चय युवा मिशन (Student Credit Card, KYP, SHA)",
+                badge = "Govt Schemes & Posts",
+                title = "6. सरकारी योजनाएं व विभाग अपडेट (DFPD, Udyami, 7 Nishchay)",
+                subtitle = "@fooddeptgoi आधिकारिक पोस्ट • मुख्यमंत्री उद्यमी योजना • 7 निश्चय युवा मिशन",
                 highlightUrgent = false,
                 testTag = "updates_section_yojana"
             ) {
