@@ -1284,8 +1284,8 @@ private fun ProfileKycUpdateCard(
                 )
 
                 ProfileVerificationFlowRow(
-                    title = "Aadhaar eSign सत्यापन",
-                    subtitle = eSignRef?.let { "Ref: $it" } ?: "वैकल्पिक — UIDAI e-KYC / eSign रेफ़रेंस जोड़ें",
+                    title = "Aadhaar eSign (e-Hastakshar)",
+                    subtitle = eSignRef?.let { "Ref: $it" } ?: "वैकल्पिक — e-Hastakshar / C-DAC eSign रेफ़रेंस जोड़ें",
                     status = aadhaarEsignStatus,
                     actionLabel = when (aadhaarEsignStatus) {
                         TarapurConstants.VERIFY_VERIFIED -> "सत्यापित"
