@@ -4,6 +4,7 @@ import com.example.auth.isValidGoogleWebClientId
 import com.example.data.TarapurConstants
 import com.example.ui.components.approximateTarapurWardCoords
 import com.example.ui.components.friendlyEndDateLabel
+import com.example.util.SecurityGuard
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -54,5 +55,32 @@ class ExampleUnitTest {
     assertEquals("कल (Tomorrow)", friendlyEndDateLabel("Tomorrow"))
     assertEquals("आज (Today)", friendlyEndDateLabel("Today"))
     assertEquals("27 Dec 2026", friendlyEndDateLabel("27 Dec 2026"))
+  }
+
+  @Test
+  fun buildAllowedSha1Set_includesDebugCertOnlyInDebugBuild() {
+    val debugCertSha1 = "9B64FA12C665751BA81C8AE925C81AC023D07FE8"
+    val releaseCertRaw = "aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99:aa:bb:cc:dd"
+    val releaseCertNormalized = "AABBCCDDEEFF00112233445566778899AABBCCDD"
+
+    val debugAllowed = SecurityGuard.buildAllowedSha1Set(
+      releaseCertSha1Config = releaseCertRaw,
+      isDebugBuild = true
+    )
+    assertTrue(debugAllowed.contains(debugCertSha1))
+    assertTrue(debugAllowed.contains(releaseCertNormalized))
+
+    val releaseAllowed = SecurityGuard.buildAllowedSha1Set(
+      releaseCertSha1Config = releaseCertRaw,
+      isDebugBuild = false
+    )
+    assertFalse(releaseAllowed.contains(debugCertSha1))
+    assertTrue(releaseAllowed.contains(releaseCertNormalized))
+
+    val emptyReleaseAllowed = SecurityGuard.buildAllowedSha1Set(
+      releaseCertSha1Config = "",
+      isDebugBuild = false
+    )
+    assertTrue(emptyReleaseAllowed.isEmpty())
   }
 }

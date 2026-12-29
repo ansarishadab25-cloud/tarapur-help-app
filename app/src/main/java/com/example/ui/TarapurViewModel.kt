@@ -55,6 +55,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -351,13 +352,15 @@ class TarapurViewModel(
         )
 
     val liveBiharNotices: StateFlow<List<BiharNoticeAlert>> = combine(
-        repository.observeActiveBiharNotices().catch { emit(emptyList()) },
+        repository.observeActiveBiharNotices()
+            .onEach { _manualRefreshedNotices.value = null }
+            .catch { error ->
+                Log.w(TAG, "Error observing active Bihar notices", unwrapFirestoreError(error))
+                emit(emptyList())
+            },
         _manualRefreshedNotices
     ) { live, refreshed ->
-        val merged = linkedMapOf<String, BiharNoticeAlert>()
-        refreshed.orEmpty().forEach { merged[it.id] = it }
-        live.forEach { merged[it.id] = it }
-        merged.values.sortedWith(
+        (refreshed ?: live).sortedWith(
             compareByDescending<BiharNoticeAlert> { it.pinned }
                 .thenByDescending { it.urgent }
                 .thenByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
@@ -382,15 +385,19 @@ class TarapurViewModel(
             initialValue = UiState.Loading
         )
 
-    private val mergedApprovedTasks: Flow<List<HelpTask>> = combine(
-        liveApprovedTasksState,
+    private val mergedApprovedTasks: Flow<UiState<List<HelpTask>>> = combine(
+        liveApprovedTasksState.onEach { liveState ->
+            if (liveState is UiState.Success) {
+                _manualRefreshedTasks.value = null
+            }
+        },
         _manualRefreshedTasks
     ) { liveState, refreshed ->
-        val liveList = (liveState as? UiState.Success)?.data.orEmpty()
-        val combinedMap = linkedMapOf<String, HelpTask>()
-        refreshed.orEmpty().forEach { combinedMap[it.id] = it }
-        liveList.forEach { combinedMap[it.id] = it }
-        combinedMap.values.toList()
+        if (refreshed != null) {
+            UiState.Success(refreshed)
+        } else {
+            liveState
+        }
     }
 
     // Only real Firestore approved tasks + search/area/category filters (no fake demo tasks)
@@ -399,12 +406,16 @@ class TarapurViewModel(
         _searchQuery,
         _selectedAreaFilter,
         _selectedCategoryFilter
-    ) { allTasks, query, area, category ->
-        UiState.Success(filterTasks(allTasks, query, area, category))
+    ) { tasksState, query, area, category ->
+        when (tasksState) {
+            is UiState.Loading -> UiState.Loading
+            is UiState.Error -> tasksState
+            is UiState.Success -> UiState.Success(filterTasks(tasksState.data, query, area, category))
+        }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-        initialValue = UiState.Success(emptyList())
+        initialValue = UiState.Loading
     )
 
     val myPostedTasksState: StateFlow<UiState<List<HelpTask>>> = if (currentUserId.isNullOrBlank()) {
@@ -644,7 +655,11 @@ class TarapurViewModel(
         )
 
     val filteredForumPostsState: StateFlow<UiState<List<ForumPost>>> = combine(
-        liveForumPostsState,
+        liveForumPostsState.onEach { liveState ->
+            if (liveState is UiState.Success) {
+                _manualRefreshedForumPosts.value = null
+            }
+        },
         _manualRefreshedForumPosts,
         forumRepliesByPostId,
         _forumSearchQuery,
@@ -668,12 +683,10 @@ class TarapurViewModel(
             return@combine liveState
         }
 
-        val combinedMap = linkedMapOf<String, ForumPost>()
-        manualRefreshed.orEmpty().forEach { combinedMap[it.id] = it }
-        (liveState as? UiState.Success)?.data.orEmpty().forEach { combinedMap[it.id] = it }
+        val sourcePosts = manualRefreshed ?: (liveState as? UiState.Success)?.data.orEmpty()
 
         val uid = currentUserId.orEmpty()
-        val filtered = combinedMap.values.filter { post ->
+        val filtered = sourcePosts.filter { post ->
             val normalizedCat = ForumConstants.normalizedCategory(post.category)
             val matchesCategory = category == "All" ||
                 normalizedCat.equals(category, ignoreCase = true) ||

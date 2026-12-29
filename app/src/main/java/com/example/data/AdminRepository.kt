@@ -29,8 +29,13 @@ class AdminRepository(
     )
 
     private fun requireAdmin() {
-        val email = auth.currentUser?.email?.trim()
-        check(email.equals(TarapurConstants.ADMIN_EMAIL, ignoreCase = true)) {
+        val user = auth.currentUser
+        val email = user?.email?.trim()
+        check(
+            user != null &&
+                user.isEmailVerified &&
+                email.equals(TarapurConstants.ADMIN_EMAIL, ignoreCase = true)
+        ) {
             "Access Denied — Yeh panel sirf Admin ke liye hai."
         }
     }

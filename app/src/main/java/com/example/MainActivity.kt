@@ -470,24 +470,37 @@ private fun TarapurMainShell(
     LaunchedEffect(incomingTaskApplicationsState, currentUserId) {
         if (currentUserId.isNullOrBlank()) return@LaunchedEffect
         val list = (incomingTaskApplicationsState as? UiState.Success)?.data ?: return@LaunchedEffect
-        val seenKeys = TarapurAlertNotifier.loadNotifiedEventKeys(context).toMutableSet()
         if (!incomingAlertsPrimed) {
             incomingAlertsPrimed = true
             // Seed existing docs so app startup never replays old alerts
-            list.forEach { app ->
-                seenKeys.add("inc_apply_${app.id}")
-                if (app.helperLat != null && app.helperLng != null) {
-                    seenKeys.add("inc_gps_${app.id}")
+            val seedKeys = buildSet {
+                list.forEach { app ->
+                    add("inc_apply_${app.id}")
+                    if (app.helperLat != null && app.helperLng != null) {
+                        add("inc_gps_${app.id}")
+                    }
                 }
             }
-            TarapurAlertNotifier.saveNotifiedEventKeys(context, seenKeys)
+            TarapurAlertNotifier.addNotifiedEventKeys(context, seedKeys)
             return@LaunchedEffect
         }
-        var changed = false
+        val candidateKeys = buildSet {
+            list.forEach { app ->
+                if (app.status == TarapurConstants.APP_STATUS_APPLIED) {
+                    add("inc_apply_${app.id}")
+                }
+                if (app.status == TarapurConstants.APP_STATUS_ACCEPTED &&
+                    app.helperLat != null && app.helperLng != null
+                ) {
+                    add("inc_gps_${app.id}")
+                }
+            }
+        }
+        val newlyAdded = TarapurAlertNotifier.addNotifiedEventKeys(context, candidateKeys)
+        if (newlyAdded.isEmpty()) return@LaunchedEffect
         list.forEach { app ->
             val applyKey = "inc_apply_${app.id}"
-            if (app.status == TarapurConstants.APP_STATUS_APPLIED && seenKeys.add(applyKey)) {
-                changed = true
+            if (applyKey in newlyAdded) {
                 TarapurAlertNotifier.notifyNewHelperApplied(
                     context = context,
                     helperName = app.helperName,
@@ -496,11 +509,7 @@ private fun TarapurMainShell(
                 )
             }
             val gpsKey = "inc_gps_${app.id}"
-            if (app.status == TarapurConstants.APP_STATUS_ACCEPTED &&
-                app.helperLat != null && app.helperLng != null &&
-                seenKeys.add(gpsKey)
-            ) {
-                changed = true
+            if (gpsKey in newlyAdded) {
                 TarapurAlertNotifier.notifyLiveLocationArrived(
                     context = context,
                     taskTitle = app.taskTitle,
@@ -509,7 +518,6 @@ private fun TarapurMainShell(
                 )
             }
         }
-        if (changed) TarapurAlertNotifier.saveNotifiedEventKeys(context, seenKeys)
     }
 
     // Real-time ringing alert monitor for Helpers (accepted by poster / poster GPS arrived)
@@ -517,25 +525,36 @@ private fun TarapurMainShell(
     LaunchedEffect(myApplicationsState, currentUserId) {
         if (currentUserId.isNullOrBlank()) return@LaunchedEffect
         val list = (myApplicationsState as? UiState.Success)?.data ?: return@LaunchedEffect
-        val seenKeys = TarapurAlertNotifier.loadNotifiedEventKeys(context).toMutableSet()
         if (!myAppsAlertsPrimed) {
             myAppsAlertsPrimed = true
-            list.forEach { app ->
-                if (app.status == TarapurConstants.APP_STATUS_ACCEPTED) {
-                    seenKeys.add("my_acc_${app.id}")
-                }
-                if (app.creatorLat != null && app.creatorLng != null) {
-                    seenKeys.add("my_gps_${app.id}")
+            val seedKeys = buildSet {
+                list.forEach { app ->
+                    if (app.status == TarapurConstants.APP_STATUS_ACCEPTED) {
+                        add("my_acc_${app.id}")
+                    }
+                    if (app.creatorLat != null && app.creatorLng != null) {
+                        add("my_gps_${app.id}")
+                    }
                 }
             }
-            TarapurAlertNotifier.saveNotifiedEventKeys(context, seenKeys)
+            TarapurAlertNotifier.addNotifiedEventKeys(context, seedKeys)
             return@LaunchedEffect
         }
-        var changed = false
+        val candidateKeys = buildSet {
+            list.forEach { app ->
+                if (app.status == TarapurConstants.APP_STATUS_ACCEPTED) {
+                    add("my_acc_${app.id}")
+                    if (app.creatorLat != null && app.creatorLng != null) {
+                        add("my_gps_${app.id}")
+                    }
+                }
+            }
+        }
+        val newlyAdded = TarapurAlertNotifier.addNotifiedEventKeys(context, candidateKeys)
+        if (newlyAdded.isEmpty()) return@LaunchedEffect
         list.forEach { app ->
             val accKey = "my_acc_${app.id}"
-            if (app.status == TarapurConstants.APP_STATUS_ACCEPTED && seenKeys.add(accKey)) {
-                changed = true
+            if (accKey in newlyAdded) {
                 TarapurAlertNotifier.notifyHelperAccepted(
                     context = context,
                     taskTitle = app.taskTitle,
@@ -543,11 +562,7 @@ private fun TarapurMainShell(
                 )
             }
             val gpsKey = "my_gps_${app.id}"
-            if (app.status == TarapurConstants.APP_STATUS_ACCEPTED &&
-                app.creatorLat != null && app.creatorLng != null &&
-                seenKeys.add(gpsKey)
-            ) {
-                changed = true
+            if (gpsKey in newlyAdded) {
                 TarapurAlertNotifier.notifyLiveLocationArrived(
                     context = context,
                     taskTitle = app.taskTitle,
@@ -556,7 +571,6 @@ private fun TarapurMainShell(
                 )
             }
         }
-        if (changed) TarapurAlertNotifier.saveNotifiedEventKeys(context, seenKeys)
     }
     val myComplaintsState by viewModel.myComplaintsState.collectAsStateWithLifecycle()
     val sevaScoreSummary by viewModel.sevaScoreSummary.collectAsStateWithLifecycle()

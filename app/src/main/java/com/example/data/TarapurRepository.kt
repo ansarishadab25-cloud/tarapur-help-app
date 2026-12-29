@@ -1029,7 +1029,7 @@ class TarapurRepository(
                 }
                 .catch { error ->
                     logPublicStreamError(error, OperationType.LIST, path)
-                    emit(emptyList())
+                    throw error
                 }
         )
     }

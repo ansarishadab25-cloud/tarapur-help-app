@@ -129,9 +129,13 @@ object SecurityGuard {
     }
 
     internal fun buildAllowedSha1Set(
-        releaseCertSha1Config: String = BuildConfig.RELEASE_CERT_SHA1
+        releaseCertSha1Config: String = BuildConfig.RELEASE_CERT_SHA1,
+        isDebugBuild: Boolean = BuildConfig.DEBUG
     ): Set<String> {
-        val allowed = mutableSetOf(normalizeSha1(DEBUG_CERT_SHA1))
+        val allowed = mutableSetOf<String>()
+        if (isDebugBuild) {
+            allowed.add(normalizeSha1(DEBUG_CERT_SHA1))
+        }
         releaseCertSha1Config
             .split(',', ';', '\n', ' ')
             .map { normalizeSha1(it) }

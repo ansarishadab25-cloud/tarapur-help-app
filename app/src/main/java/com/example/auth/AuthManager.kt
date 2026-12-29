@@ -40,7 +40,8 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 }
 
 fun isAdminUser(user: FirebaseUser?): Boolean {
-    val email = user?.email?.trim() ?: return false
+    if (user == null || !user.isEmailVerified) return false
+    val email = user.email?.trim() ?: return false
     return email.equals(TarapurConstants.ADMIN_EMAIL, ignoreCase = true)
 }
 

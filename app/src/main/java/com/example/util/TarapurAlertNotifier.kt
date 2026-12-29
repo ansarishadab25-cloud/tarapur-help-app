@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.Ringtone
@@ -35,9 +36,12 @@ object TarapurAlertNotifier {
     private const val CHANNEL_NAME = "Tarapur Help Alerts (Ring)"
     private const val PREFS_NAME = "tarapur_alert_prefs"
     private const val KEY_NOTIFIED_EVENTS = "notified_event_keys"
+    private const val KEY_NOTIFIED_EVENTS_ORDERED = "notified_event_keys_ordered"
     private const val KEY_ASKED_PERMISSION = "asked_post_notif_permission"
     private const val RING_DURATION_MS = 3200L
+    private const val MAX_NOTIFIED_EVENT_KEYS = 250
 
+    private val notifiedKeysLock = Any()
     private var activeRingtone: Ringtone? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -64,7 +68,7 @@ object TarapurAlertNotifier {
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0L, 500L, 220L, 500L, 220L, 500L)
                 setSound(soundUri, audioAttrs)
-                lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
+                lockscreenVisibility = NotificationCompat.VISIBILITY_PRIVATE
                 setBypassDnd(false)
             }
             manager.createNotificationChannel(channel)
@@ -96,19 +100,68 @@ object TarapurAlertNotifier {
             .apply()
     }
 
-    fun loadNotifiedEventKeys(context: Context): Set<String> {
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getStringSet(KEY_NOTIFIED_EVENTS, emptySet())
-            ?.toSet()
-            .orEmpty()
+    private fun readOrderedEventKeys(prefs: SharedPreferences): LinkedHashSet<String> {
+        val raw = prefs.getString(KEY_NOTIFIED_EVENTS_ORDERED, null)
+        if (raw != null) {
+            return raw.split('\n')
+                .filterTo(LinkedHashSet()) { it.isNotEmpty() }
+        }
+        // Fallback migration from legacy unordered StringSet key if present
+        return if (prefs.contains(KEY_NOTIFIED_EVENTS)) {
+            val legacy = runCatching {
+                prefs.getStringSet(KEY_NOTIFIED_EVENTS, emptySet()).orEmpty()
+            }.getOrDefault(emptySet())
+            LinkedHashSet(legacy.filter { it.isNotEmpty() })
+        } else {
+            LinkedHashSet()
+        }
     }
 
-    fun saveNotifiedEventKeys(context: Context, keys: Set<String>) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putStringSet(KEY_NOTIFIED_EVENTS, keys.take(250).toSet())
+    private fun writeOrderedEventKeys(
+        prefs: SharedPreferences,
+        keys: Collection<String>
+    ): LinkedHashSet<String> {
+        val trimmed = LinkedHashSet<String>(
+            keys.filter { it.isNotEmpty() }.distinct().takeLast(MAX_NOTIFIED_EVENT_KEYS)
+        )
+        prefs.edit()
+            .putString(KEY_NOTIFIED_EVENTS_ORDERED, trimmed.joinToString("\n"))
+            .remove(KEY_NOTIFIED_EVENTS)
             .apply()
+        return trimmed
     }
+
+    fun loadNotifiedEventKeys(context: Context): Set<String> = synchronized(notifiedKeysLock) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        readOrderedEventKeys(prefs)
+    }
+
+    fun saveNotifiedEventKeys(context: Context, keys: Set<String>) = synchronized(notifiedKeysLock) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        writeOrderedEventKeys(prefs, keys)
+    }
+
+    fun addNotifiedEventKeys(context: Context, newKeys: Set<String>): Set<String> =
+        synchronized(notifiedKeysLock) {
+            if (newKeys.isEmpty()) return emptySet()
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val merged = readOrderedEventKeys(prefs)
+            val added = LinkedHashSet<String>()
+            for (key in newKeys) {
+                if (key.isNotEmpty() && merged.add(key)) {
+                    added.add(key)
+                }
+            }
+            if (added.isNotEmpty()) {
+                val retained = writeOrderedEventKeys(prefs, merged)
+                // Only return newly added keys that remain after FIFO eviction
+                // so oversized batches won't re-notify endlessly.
+                added.retainAll(retained)
+            } else if (!prefs.contains(KEY_NOTIFIED_EVENTS_ORDERED) && prefs.contains(KEY_NOTIFIED_EVENTS)) {
+                writeOrderedEventKeys(prefs, merged)
+            }
+            return added
+        }
 
     fun notifyNewHelperApplied(
         context: Context,
@@ -201,7 +254,7 @@ object TarapurAlertNotifier {
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_CALL)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setSound(soundUri)
             .setVibrate(longArrayOf(0L, 500L, 220L, 500L, 220L, 500L))
             .setAutoCancel(true)
